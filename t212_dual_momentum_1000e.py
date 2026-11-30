@@ -164,23 +164,36 @@ DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "tax_regime_it": "AZIONE_REDDITI_DIVERSI_COMPENSA_MINUS_100PCT",
         "ref_price_eur": 34.84,
     },
+    "3V64d_EQ": {
+        "name": "Visa Inc (EUR XETRA)",
+        "isin": "US92826C8394",
+        "yahoo": "3V64.DE",
+        "gettex": "GETTEX:3V64",
+        "bucket": "STOCK_COMPOUNDER",
+        "sub_group": "US_PAYMENTS_NETWORK",
+        "div_yield_est_pct": 0.7,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 392.50,
+    },
 }
 
 US_RADAR_MIN_SHARPE_ADVANTAGE = 0.25
 
 # Radar Dinamico Osservazione: 10 Super-Campioni USA a Basso/Zero Dividendo quotati in EUR su XETRA
-# (0,00 EUR commissioni, 0,00% FX Fee, >300k EUR/giorno volume XETRA, 0% overlap con Intraday 47 e Vault 12).
+# (0,00 EUR commissioni, 0,00% FX Fee, 0% overlap con Intraday 47 e Vault 13).
 # Non comprano in automatico alle spalle dell'utente: generano un avviso matematico quando battono nettamente il Vault!
 US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
-    "3V64d_EQ": {
-        "name": "Visa Inc (EUR XETRA)",
-        "isin": "US92826C8394",
-        "yahoo": "3V64.DE",
+    "CTOd_EQ": {
+        "name": "Costco Wholesale Corp (EUR XETRA)",
+        "isin": "US22160K1051",
+        "yahoo": "CTO.DE",
+        "gettex": "GETTEX:CTO",
         "bucket": "US_XETRA_RADAR",
-        "sub_group": "US_PAYMENTS_NETWORK",
-        "div_yield_est_pct": 0.7,
+        "sub_group": "US_MEMBERSHIP_RETAIL",
+        "div_yield_est_pct": 0.5,
         "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
-        "ref_price_eur": 392.50,
+        "ref_price_eur": 995.60,
     },
     "M4Id_EQ": {
         "name": "Mastercard Inc (EUR XETRA)",
@@ -476,7 +489,11 @@ def evaluate_us_xetra_opportunity_radar(
     )
     actionable: List[Dict[str, Any]] = []
     full_table: List[Dict[str, Any]] = []
-    used_groups: set[str] = set()
+    used_groups: set[str] = {
+        str(m.get("sub_group", ""))
+        for m in stk_vault[:2]
+        if m.get("sub_group")
+    }
 
     for m in ranked_us:
         sc = float(m.get("dm_sharpe_score", 0.0))
@@ -1191,8 +1208,34 @@ class DualMomentumVault1000E:
         if not (force_rebalance or is_initial_deploy or emergency_bear_tickers or due_weekly_rotation):
             return self.refresh_status_only(metrics)
 
+        est_budget_pre = max(100.0, self.initial_budget_eur + float(self.state.get("realized_net_pnl_eur", 0.0)))
+        needs_us_nyse_window = any(
+            bool(DUAL_MOMENTUM_UNIVERSE.get(tkr, {}).get("us_nyse_overlap_only", False))
+            and (
+                tkr not in open_lt
+                or (
+                    est_budget_pre * w_tgt
+                    - float(open_lt[tkr].get("quantity", 0.0)) * float(open_lt[tkr].get("currentPrice", 0.0))
+                ) >= MIN_TRADE_DELTA_EUR
+            )
+            for tkr, w_tgt in target_w.items()
+            if w_tgt > 0
+        )
+        ny_dt = dt_now_rome.astimezone(ZoneInfo("America/New_York"))
+        ny_hm = ny_dt.hour * 60 + ny_dt.minute
+        if (
+            due_weekly_rotation
+            and needs_us_nyse_window
+            and not force_rebalance
+            and not is_initial_deploy
+            and not emergency_bear_tickers
+            and ny_hm < (9 * 60 + 35)
+        ):
+            return self.refresh_status_only(metrics)
+
         actions: List[str] = []
         did_trade = False
+        sold_tickers_phase1: set[str] = set()
 
         # FASE 1: VENDITE (uscita da posizioni non più in target o riduzione eccessi >= MIN_TRADE_DELTA_EUR)
         realized_before = float(self.state.get("realized_net_pnl_eur", 0.0))
@@ -1217,6 +1260,7 @@ class DualMomentumVault1000E:
                     f"{reason} -> SELL {q_open} {tkr} ({DUAL_MOMENTUM_UNIVERSE[tkr]['name']}) a {cur_px:.4f} EUR (PnL: {pnl:+.2f} EUR)"
                 )
                 open_lt.pop(tkr, None)
+                sold_tickers_phase1.add(tkr)
                 did_trade = True
                 if poll_sec > 0:
                     time.sleep(0.35)
@@ -1234,7 +1278,23 @@ class DualMomentumVault1000E:
                     if poll_sec > 0:
                         time.sleep(0.35)
 
-        # FASE 2: ACQUISTI CON MARKETABLE LIMIT ORDER PROTETTI (+0,50% MiFID II)
+        if sold_tickers_phase1 and poll_sec > 0:
+            sell_deadline = time.time() + max(12.0, poll_sec)
+            while time.time() < sell_deadline:
+                time.sleep(1.5)
+                try:
+                    rem_pos = {
+                        p.get("ticker")
+                        for p in self._safe_get_positions()
+                        if p.get("ticker") in sold_tickers_phase1 and float(p.get("quantity", 0.0)) > 1e-6
+                    }
+                    if not rem_pos:
+                        break
+                except Exception:
+                    break
+            time.sleep(1.0)
+
+        # FASE 2: ACQUISTI CON MARKETABLE LIMIT ORDER PROTETTI (+1,00% MiFID II)
         realized_now = float(self.state.get("realized_net_pnl_eur", 0.0))
         compounded_budget = round(max(100.0, self.initial_budget_eur + realized_now), 2)
         current_cost_sum = sum(
@@ -1252,9 +1312,8 @@ class DualMomentumVault1000E:
         except Exception:
             pass
 
+        any_unfilled_target_buy = False
         for tkr, w_tgt in sorted(target_w.items(), key=lambda kv: kv[1], reverse=True):
-            if available_vault_cash < 15.0:
-                break
             m_tkr = metrics.get(tkr, {})
             live_px = float(m_tkr.get("live_price_eur") or DUAL_MOMENTUM_UNIVERSE[tkr]["ref_price_eur"])
             cur_p_obj = open_lt.get(tkr)
@@ -1267,11 +1326,15 @@ class DualMomentumVault1000E:
             min_delta = 15.0 if (is_initial_deploy or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
             if needed_eur < min_delta:
                 continue
+            if available_vault_cash < 15.0:
+                any_unfilled_target_buy = True
+                break
 
             alloc_eur = min(needed_eur, available_vault_cash)
             if alloc_eur <= available_vault_cash and available_vault_cash - alloc_eur < 5.0:
                 alloc_eur = round(alloc_eur * 0.996, 2)
             if alloc_eur < 15.0:
+                any_unfilled_target_buy = True
                 continue
 
             pre_q_now = float(cur_p_obj.get("quantity", 0.0)) if cur_p_obj else 0.0
@@ -1286,8 +1349,10 @@ class DualMomentumVault1000E:
                     f"INGRESSO DUAL MOMENTUM LIMIT ({round(w_tgt*100,1):.1f}%) -> BUY {filled_qty} {tkr} "
                     f"({DUAL_MOMENTUM_UNIVERSE[tkr]['name']}) a {fill_px:.4f} EUR (Tot: {spent:.2f} EUR, Order ID: {ord_id})"
                 )
+            else:
+                any_unfilled_target_buy = True
 
-        if did_trade or is_initial_deploy:
+        if (did_trade and not any_unfilled_target_buy) or is_initial_deploy:
             self.state["last_rebalance_ts"] = now_ts
             self.state["last_rebalance_iso"] = datetime.datetime.fromtimestamp(now_ts, tz=MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
         if actions:

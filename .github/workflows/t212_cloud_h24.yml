@@ -165,8 +165,10 @@ jobs:
 
           echo "🚀 Avvio Sessione Continua V11.6 Zero Cerotti per max $TOTAL_CYCLES cicli da 6s (Ora Borsa: $(date))"
           LT_OPEN_SYNCED=0
+          LT_US_OPEN_SYNCED=0
           python3 t212_dual_momentum_1000e.py --auto-daily || true
           if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ]; then LT_OPEN_SYNCED=1; fi
+          if [ "$HM" -ge 936 ] && [ "$HM" -le 1035 ]; then LT_US_OPEN_SYNCED=1; fi
           while [ "$DONE" -lt "$TOTAL_CYCLES" ]; do
             DOW=$(date +%u)
             HOUR=$(date +%H)
@@ -189,10 +191,11 @@ jobs:
             HOUR=$(date +%H)
             MIN=$(date +%M)
             HM=$((10#$HOUR * 60 + 10#$MIN))
-            if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ] && { [ "$LT_OPEN_SYNCED" -eq 0 ] || [ $((DONE % 300)) -eq 0 ]; }; then
+            if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ] && { [ "$LT_OPEN_SYNCED" -eq 0 ] || { [ "$HM" -ge 936 ] && [ "$LT_US_OPEN_SYNCED" -eq 0 ]; } || [ $((DONE % 300)) -eq 0 ]; }; then
               sleep 5
               python3 t212_dual_momentum_1000e.py --auto-daily || true
               LT_OPEN_SYNCED=1
+              if [ "$HM" -ge 936 ]; then LT_US_OPEN_SYNCED=1; fi
             fi
             python3 t212-cli.py dashboard
 

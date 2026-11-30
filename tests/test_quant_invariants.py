@@ -2299,6 +2299,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
             "RENa_EQ": [30.0 + i * 0.03 for i in range(252)],
             "WKLa_EQ": [78.0 + i * 0.02 for i in range(252)],
             "ADa_EQ": [33.0 + i * 0.01 for i in range(252)],
+            "3V64d_EQ": [350.0 + i * 0.12 for i in range(252)],
         }
         xeon_m = dm.compute_instrument_momentum_metrics("DBXTd_EQ", bull_series["DBXTd_EQ"], 0.0)
         rf_h = xeon_m["composite_mom_pct"]
@@ -2313,7 +2314,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
 
         # 3) Regime Bear (tutte le azioni ed ETF sotto SMA_150): 100% protetto in Oro Fisico (35%) + Monetario BCE XEON (65%)!
         bear_series = dict(bull_series)
-        for eq_tkr in ("SXRVd_EQ", "QDVEd_EQ", "IS3Rd_EQ", "XDEQQd_EQ", "IQQ0d_EQ", "BRYNd_EQ", "LINd_EQ", "RENa_EQ", "WKLa_EQ", "ADa_EQ"):
+        for eq_tkr in ("SXRVd_EQ", "QDVEd_EQ", "IS3Rd_EQ", "XDEQQd_EQ", "IQQ0d_EQ", "BRYNd_EQ", "LINd_EQ", "RENa_EQ", "WKLa_EQ", "ADa_EQ", "3V64d_EQ"):
             bear_series[eq_tkr] = [100.0 - i * 0.15 for i in range(252)]
         bear_metrics = {t: dm.compute_instrument_momentum_metrics(t, s, rf_h) for t, s in bear_series.items()}
         w_bear, lbl_bear, _ = dm.compute_dual_momentum_target_weights(bear_metrics)
@@ -2469,6 +2470,20 @@ class TestQuantInvariantsV11(unittest.TestCase):
         shared_broker.place_market_order("ASMLa_EQ", -float(asml_pos["quantity"]))
         shared_broker.pending.clear()
 
+        # Verifica rotazione settimanale su Visa (3V64d_EQ, `us_nyse_overlap_only=True`):
+        # alle 11:00 CET (Wall Street chiusa) attende senza vendere; alle 15:40 CET (Wall Street + XETRA aperte) esegue il cambio!
+        visa_rot_series = dict(bull_series)
+        visa_rot_series["3V64d_EQ"] = [300.0 + i * 0.65 for i in range(252)]  # Visa supera RENa_EQ/LINd_EQ!
+        visa_rot_series["RENa_EQ"] = [30.0 + i * 0.005 for i in range(252)]
+        visa_rot_series["LINd_EQ"] = [410.0 + i * 0.04 for i in range(252)]
+        dt_7d_morn = datetime.datetime(2026, 12, 1, 11, 0, 0, tzinfo=daemon.MARKET_TZ)
+        dt_7d_nyse = datetime.datetime(2026, 12, 1, 15, 40, 0, tzinfo=daemon.MARKET_TZ)
+        with patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: visa_rot_series[t]):
+            vault.run_rebalance_cycle(now=dt_7d_morn, poll_sec=0.0)
+            self.assertIsNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
+            vault.run_rebalance_cycle(now=dt_7d_nyse, poll_sec=0.0)
+            self.assertIsNotNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
+
         # Simula apprezzamento +50 EUR sul Vault e incasso integrale 100% su richiesta utente:
         for p_lt in shared_broker.positions:
             p_lt["currentPrice"] = round(float(p_lt["averagePrice"]) * 1.05, 4)
@@ -2510,44 +2525,25 @@ class TestQuantInvariantsV11(unittest.TestCase):
         self.assertFalse(rep_quiet["action_conveniente"])
         self.assertEqual(rep_quiet["verdict_code"], "NESSUNA_AZIONE_USA_SUPERIORE_ORA")
 
-        # Se Visa (3V64d_EQ) sale con regolarità superiore e batte di >= +0,25 Sharpe il Vault, scatta l'avviso!
+        # Se Costco (CTOd_EQ) sale con regolarità superiore e batte di >= +0,25 Sharpe il Vault, scatta l'avviso!
         radar_strong = dict(
             radar_weak,
             **{
-                "3V64d_EQ": {
-                    "ticker": "3V64d_EQ",
-                    "name": "Visa Inc (EUR XETRA)",
+                "CTOd_EQ": {
+                    "ticker": "CTOd_EQ",
+                    "name": "Costco Wholesale Corp (EUR XETRA)",
                     "bucket": "US_XETRA_RADAR",
-                    "sub_group": "US_PAYMENTS_NETWORK",
-                    "div_yield_est_pct": 0.7,
-                    "live_price_eur": 392.5,
-                    "ret_1m_pct": 5.5,
-                    "ret_3m_pct": 20.1,
-                    "ret_6m_pct": 40.8,
-                    "ret_12m_pct": 35.0,
-                    "composite_mom_pct": 25.1,
-                    "ann_vol_pct": 16.0,
+                    "sub_group": "US_MEMBERSHIP_RETAIL",
+                    "div_yield_est_pct": 0.5,
+                    "live_price_eur": 995.6,
+                    "ret_1m_pct": 9.1,
+                    "ret_3m_pct": 23.6,
+                    "ret_6m_pct": 19.3,
+                    "ret_12m_pct": 31.0,
+                    "composite_mom_pct": 19.9,
+                    "ann_vol_pct": 14.5,
                     "dm_sharpe_score": round(rep_quiet["benchmark_sharpe_hurdle"] + 0.45, 4),
                     "sma_150_dist_pct": 18.0,
-                    "is_bull_trend": True,
-                    "is_hard_bear_break": False,
-                    "bars_count": 252,
-                },
-                "M4Id_EQ": {
-                    "ticker": "M4Id_EQ",
-                    "name": "Mastercard Inc (EUR XETRA)",
-                    "bucket": "US_XETRA_RADAR",
-                    "sub_group": "US_PAYMENTS_NETWORK",
-                    "div_yield_est_pct": 0.5,
-                    "live_price_eur": 607.4,
-                    "ret_1m_pct": 6.4,
-                    "ret_3m_pct": 19.6,
-                    "ret_6m_pct": 44.1,
-                    "ret_12m_pct": 36.0,
-                    "composite_mom_pct": 25.0,
-                    "ann_vol_pct": 16.5,
-                    "dm_sharpe_score": round(rep_quiet["benchmark_sharpe_hurdle"] + 0.40, 4),
-                    "sma_150_dist_pct": 19.0,
                     "is_bull_trend": True,
                     "is_hard_bear_break": False,
                     "bars_count": 252,
@@ -2561,8 +2557,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
         )
         self.assertTrue(rep_hot["action_conveniente"])
         self.assertEqual(rep_hot["verdict_code"], "OPPORTUNITA_USA_CONVENIENTE_RILEVATA")
-        # Deduplicazione sub_group US_PAYMENTS_NETWORK: segnala solo il #1 (Visa 3V64d_EQ), non entrambi!
-        self.assertEqual([s["ticker"] for s in rep_hot["segnali_convenienti"]], ["3V64d_EQ"])
+        self.assertEqual([s["ticker"] for s in rep_hot["segnali_convenienti"]], ["CTOd_EQ"])
 
 
 if __name__ == "__main__":
