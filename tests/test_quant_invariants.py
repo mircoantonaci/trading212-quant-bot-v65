@@ -2299,8 +2299,9 @@ class TestQuantInvariantsV11(unittest.TestCase):
             "RENa_EQ": [30.0 + i * 0.03 for i in range(252)],
             "WKLa_EQ": [78.0 + i * 0.02 for i in range(252)],
             "ADa_EQ": [33.0 + i * 0.01 for i in range(252)],
-            "3V64d_EQ": [350.0 + i * 0.12 for i in range(252)],
         }
+        self.assertNotIn("3V64d_EQ", dm.DUAL_MOMENTUM_UNIVERSE)
+        self.assertIn("3V64d_EQ", dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE)
         xeon_m = dm.compute_instrument_momentum_metrics("DBXTd_EQ", bull_series["DBXTd_EQ"], 0.0)
         rf_h = xeon_m["composite_mom_pct"]
         bull_metrics = {t: dm.compute_instrument_momentum_metrics(t, s, rf_h) for t, s in bull_series.items()}
@@ -2314,7 +2315,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
 
         # 3) Regime Bear (tutte le azioni ed ETF sotto SMA_150): 100% protetto in Oro Fisico (35%) + Monetario BCE XEON (65%)!
         bear_series = dict(bull_series)
-        for eq_tkr in ("SXRVd_EQ", "QDVEd_EQ", "IS3Rd_EQ", "XDEQQd_EQ", "IQQ0d_EQ", "BRYNd_EQ", "LINd_EQ", "RENa_EQ", "WKLa_EQ", "ADa_EQ", "3V64d_EQ"):
+        for eq_tkr in ("SXRVd_EQ", "QDVEd_EQ", "IS3Rd_EQ", "XDEQQd_EQ", "IQQ0d_EQ", "BRYNd_EQ", "LINd_EQ", "RENa_EQ", "WKLa_EQ", "ADa_EQ"):
             bear_series[eq_tkr] = [100.0 - i * 0.15 for i in range(252)]
         bear_metrics = {t: dm.compute_instrument_momentum_metrics(t, s, rf_h) for t, s in bear_series.items()}
         w_bear, lbl_bear, _ = dm.compute_dual_momentum_target_weights(bear_metrics)
@@ -2470,10 +2471,11 @@ class TestQuantInvariantsV11(unittest.TestCase):
         shared_broker.place_market_order("ASMLa_EQ", -float(asml_pos["quantity"]))
         shared_broker.pending.clear()
 
-        # Verifica rotazione settimanale su Visa (3V64d_EQ, `us_nyse_overlap_only=True`):
-        # alle 11:00 CET (Wall Street chiusa) attende senza vendere; alle 15:40 CET (Wall Street + XETRA aperte) esegue il cambio!
+        # Verifica promozione dinamica Zero-Hardcoding dal Radar USA XETRA (`3V64d_EQ` NON è in DUAL_MOMENTUM_UNIVERSE!):
+        # alle 11:00 CET (Wall Street chiusa) il modello matematico la intercetta dal Radar ma attende senza vendere;
+        # alle 15:40 CET (Wall Street + XETRA aperte) esegue da solo il cambio in EUR a 0,00% FX Fee!
         visa_rot_series = dict(bull_series)
-        visa_rot_series["3V64d_EQ"] = [300.0 + i * 0.65 for i in range(252)]  # Visa supera RENa_EQ/LINd_EQ!
+        visa_rot_series["3V64d_EQ"] = [300.0 + i * 0.85 for i in range(252)]  # 1M > +3%, 3M > +11%, Sharpe batte di > +0,25 il Vault!
         visa_rot_series["RENa_EQ"] = [30.0 + i * 0.005 for i in range(252)]
         visa_rot_series["LINd_EQ"] = [410.0 + i * 0.04 for i in range(252)]
         dt_7d_morn = datetime.datetime(2026, 12, 1, 11, 0, 0, tzinfo=daemon.MARKET_TZ)

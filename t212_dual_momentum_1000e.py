@@ -164,26 +164,27 @@ DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "tax_regime_it": "AZIONE_REDDITI_DIVERSI_COMPENSA_MINUS_100PCT",
         "ref_price_eur": 34.84,
     },
+}
+
+US_RADAR_MIN_SHARPE_ADVANTAGE = 0.25
+
+# Radar Dinamico Autonomo: 11 Super-Campioni USA a Basso/Zero Dividendo quotati in EUR su XETRA
+# (0,00 EUR commissioni, 0,00% FX Fee, 0% overlap con Intraday 47 e Vault Base 12).
+# Nessuno di questi titoli è forzato a mano nei pesi base: il modello matematico li scansiona tutti alla pari
+# e promuove in autonomia un candidato SOLO quando supera tutti i 5 filtri istituzionali (+0,25 Sharpe sul Vault)!
+US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
     "3V64d_EQ": {
         "name": "Visa Inc (EUR XETRA)",
         "isin": "US92826C8394",
         "yahoo": "3V64.DE",
         "gettex": "GETTEX:3V64",
-        "bucket": "STOCK_COMPOUNDER",
+        "bucket": "US_XETRA_RADAR",
         "sub_group": "US_PAYMENTS_NETWORK",
         "div_yield_est_pct": 0.7,
         "us_nyse_overlap_only": True,
         "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
         "ref_price_eur": 392.50,
     },
-}
-
-US_RADAR_MIN_SHARPE_ADVANTAGE = 0.25
-
-# Radar Dinamico Osservazione: 10 Super-Campioni USA a Basso/Zero Dividendo quotati in EUR su XETRA
-# (0,00 EUR commissioni, 0,00% FX Fee, 0% overlap con Intraday 47 e Vault 13).
-# Non comprano in automatico alle spalle dell'utente: generano un avviso matematico quando battono nettamente il Vault!
-US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
     "CTOd_EQ": {
         "name": "Costco Wholesale Corp (EUR XETRA)",
         "isin": "US22160K1051",
@@ -192,6 +193,7 @@ US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "bucket": "US_XETRA_RADAR",
         "sub_group": "US_MEMBERSHIP_RETAIL",
         "div_yield_est_pct": 0.5,
+        "us_nyse_overlap_only": True,
         "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
         "ref_price_eur": 995.60,
     },
@@ -286,6 +288,18 @@ US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "ref_price_eur": 210.60,
     },
 }
+
+
+def _is_vault_eligible_ticker(ticker: Any) -> bool:
+    return isinstance(ticker, str) and (
+        ticker in DUAL_MOMENTUM_UNIVERSE or ticker in US_XETRA_LOW_DIV_RADAR_UNIVERSE
+    )
+
+
+def _is_us_nyse_overlap_only(ticker: str) -> bool:
+    if ticker in US_XETRA_LOW_DIV_RADAR_UNIVERSE:
+        return True
+    return bool(DUAL_MOMENTUM_UNIVERSE.get(ticker, {}).get("us_nyse_overlap_only", False))
 
 
 def _lookup_instrument_meta(ticker: str) -> Dict[str, Any]:
@@ -588,13 +602,16 @@ def evaluate_us_xetra_opportunity_radar(
 
 def compute_dual_momentum_target_weights(
     metrics_by_ticker: Dict[str, Dict[str, Any]],
+    radar_metrics: Optional[Dict[str, Dict[str, Any]]] = None,
+    active_vault_tickers: Optional[set[str]] = None,
 ) -> Tuple[Dict[str, float], str, List[str]]:
     """
     Calcola i pesi target ottimali (somma esatta = 1.0000) secondo la legge Dual Momentum + Oro:
     - Base Risk-On:
       * 20,0% Oro Fisico (`4GLDd_EQ`, o `10,0%` se l'Oro stesso è in bear trend)
       * 45,0% Top 2 ETF Motori Globali col Semaforo Verde (`2 x 22,5%`, max 1 US_TECH_GROWTH puro)
-      * 30,0% Top 2 Azioni Campioni Globali col Semaforo Verde (`2 x 15,0%`, sub_group distinti)
+      * 30,0% Top 2 Azioni Campioni Globali col Semaforo Verde (`2 x 15,0%`, sub_group distinti;
+        include dinamicamente i Super-Campioni USA del Radar XETRA SOLO se battono il Vault di >= +0,25 Sharpe!)
       *  5,0% Riserva Tasso BCE (`DBXTd_EQ` XEON)
     - Protezione Automatica Risk-Off (Mercato Orso):
       * Ogni slot azionario/ETF privo di candidati in Semaforo Verde non resta esposto ai crolli,
@@ -632,12 +649,27 @@ def compute_dual_momentum_target_weights(
         weights[em["ticker"]] = round(weights.get(em["ticker"], 0.0) + 0.225, 4)
     unfilled_etf_w = round(0.45 - 0.225 * len(chosen_etfs), 4)
 
-    # 2) Selezione Top 2 Stock Compounders (2 x 15,0% = 30,0%)
+    # 2) Selezione Top 2 Stock Compounders (2 x 15,0% = 30,0%) + Ponte Dinamico Radar USA XETRA Zero-Hardcoding
+    pool_stocks: List[Dict[str, Any]] = [
+        m for m in metrics_by_ticker.values()
+        if m.get("bucket") == "STOCK_COMPOUNDER" and bool(m.get("is_bull_trend", False))
+    ]
+    if radar_metrics:
+        active_set = active_vault_tickers or set()
+        radar_eval = evaluate_us_xetra_opportunity_radar(
+            vault_metrics=metrics_by_ticker,
+            radar_metrics=radar_metrics,
+            active_vault_tickers=active_set,
+        )
+        promoted_tkrs = {s["ticker"] for s in radar_eval.get("segnali_convenienti", [])}
+        for r_tkr, r_m in radar_metrics.items():
+            if not bool(r_m.get("is_bull_trend", False)):
+                continue
+            if r_tkr in promoted_tkrs or r_tkr in active_set:
+                pool_stocks.append(r_m)
+
     stk_cands = sorted(
-        (
-            m for m in metrics_by_ticker.values()
-            if m.get("bucket") == "STOCK_COMPOUNDER" and bool(m.get("is_bull_trend", False))
-        ),
+        pool_stocks,
         key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
         reverse=True,
     )
@@ -696,7 +728,9 @@ class DualMomentumVault1000E:
         verify_zero_intraday_overlap()
         self.client = client
         if self.client is not None and hasattr(self.client, "extra_allowed_eur_tickers"):
-            self.client.extra_allowed_eur_tickers |= set(DUAL_MOMENTUM_UNIVERSE.keys())
+            self.client.extra_allowed_eur_tickers |= (
+                set(DUAL_MOMENTUM_UNIVERSE.keys()) | set(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys())
+            )
         self.state_path = state_path
         self.initial_budget_eur = round(float(initial_budget_eur), 2)
         self.state: Dict[str, Any] = self._load_state()
@@ -791,7 +825,7 @@ class DualMomentumVault1000E:
         return metrics
 
     def scan_us_xetra_radar_1y(self, rf_hurdle: float = 0.0) -> Dict[str, Dict[str, Any]]:
-        """Scansiona in parallelo i 10 Super-Campioni USA a basso dividendo quotati in EUR su XETRA (0% FX Fee)."""
+        """Scansiona in parallelo gli 11 Super-Campioni USA a basso dividendo quotati in EUR su XETRA (0% FX Fee)."""
         radar_tickers = list(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys())
         series_map: Dict[str, List[float]] = {}
         with ThreadPoolExecutor(max_workers=6) as pool:
@@ -801,6 +835,32 @@ class DualMomentumVault1000E:
                     series_map[tkr] = fut.result()
                 except Exception:
                     series_map[tkr] = []
+
+        gx_map = {
+            meta["gettex"]: tkr
+            for tkr, meta in US_XETRA_LOW_DIV_RADAR_UNIVERSE.items()
+            if meta.get("gettex")
+        }
+        if gx_map:
+            try:
+                payload = json.dumps({
+                    "symbols": {"tickers": list(gx_map.keys()), "query": {"types": []}},
+                    "columns": ["close"],
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://scanner.tradingview.com/germany/scan",
+                    data=payload,
+                    headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+                )
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    for row in json.loads(resp.read().decode("utf-8")).get("data", []):
+                        tkr_hit = gx_map.get(row.get("s", ""))
+                        px_hit = float((row.get("d") or [0.0])[0] or 0.0)
+                        if tkr_hit and px_hit > 0 and series_map.get(tkr_hit):
+                            series_map[tkr_hit][-1] = px_hit
+            except Exception:
+                pass
+
         return {
             tkr: compute_instrument_momentum_metrics(
                 tkr,
@@ -815,7 +875,7 @@ class DualMomentumVault1000E:
         lots.append({
             "timestamp": datetime.datetime.now(MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds"),
             "ticker": ticker,
-            "isin": DUAL_MOMENTUM_UNIVERSE[ticker]["isin"],
+            "isin": _lookup_instrument_meta(ticker)["isin"],
             "quantity": round(qty, 6),
             "price_eur": round(price_eur, 4),
             "total_eur": round(qty * price_eur, 4),
@@ -856,7 +916,7 @@ class DualMomentumVault1000E:
         self.state.setdefault("operazioni_chiuse", []).append({
             "timestamp": datetime.datetime.now(MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds"),
             "ticker": ticker,
-            "name": DUAL_MOMENTUM_UNIVERSE[ticker]["name"],
+            "name": _lookup_instrument_meta(ticker)["name"],
             "quantity": round(sell_qty, 6),
             "sell_price_eur": round(sell_price_eur, 4),
             "proceeds_eur": round(proceeds, 2),
@@ -990,7 +1050,7 @@ class DualMomentumVault1000E:
         actions: List[str] = []
         raw_pos = [
             p for p in self._safe_get_positions()
-            if p.get("ticker") in DUAL_MOMENTUM_UNIVERSE and float(p.get("quantity", 0.0)) > 0
+            if _is_vault_eligible_ticker(p.get("ticker")) and float(p.get("quantity", 0.0)) > 0
         ]
         if not raw_pos:
             actions.append("Nessuna posizione aperta nel Vault 1.000 EUR da incassare (già 100% contanti EUR).")
@@ -1043,16 +1103,24 @@ class DualMomentumVault1000E:
     def refresh_status_only(
         self,
         metrics: Optional[Dict[str, Dict[str, Any]]] = None,
+        radar_metrics: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         assert self.client is not None
         if metrics is None:
             metrics = self.scan_universe_1y()
-        target_w, regime_lbl, notes = compute_dual_momentum_target_weights(metrics)
+        rf_hurdle_now = max(0.0, float(metrics.get("DBXTd_EQ", {}).get("composite_mom_pct", 0.0)))
+        radar_m = radar_metrics if radar_metrics is not None else self.scan_us_xetra_radar_1y(rf_hurdle=rf_hurdle_now)
 
         open_lt = [
             p for p in self._safe_get_positions()
-            if p.get("ticker") in DUAL_MOMENTUM_UNIVERSE and float(p.get("quantity", 0.0)) > 0
+            if _is_vault_eligible_ticker(p.get("ticker")) and float(p.get("quantity", 0.0)) > 0
         ]
+        active_tkr_set = {str(p["ticker"]) for p in open_lt if p.get("ticker")}
+        target_w, regime_lbl, notes = compute_dual_momentum_target_weights(
+            metrics,
+            radar_metrics=radar_m,
+            active_vault_tickers=active_tkr_set,
+        )
         realized_net = round(float(self.state.get("realized_net_pnl_eur", 0.0)), 2)
         compounded_budget = round(max(100.0, self.initial_budget_eur + realized_net), 2)
 
@@ -1063,7 +1131,7 @@ class DualMomentumVault1000E:
 
         for p in open_lt:
             tkr = p["ticker"]
-            meta = DUAL_MOMENTUM_UNIVERSE[tkr]
+            meta = _lookup_instrument_meta(tkr)
             q = float(p.get("quantity", 0.0))
             avg_p = float(p.get("averagePrice", 0.0))
             cur_p = float(p.get("currentPrice", avg_p))
@@ -1080,11 +1148,11 @@ class DualMomentumVault1000E:
             if not lots and q > 0 and avg_p > 0:
                 self._record_lifo_buy(tkr, q, avg_p)
 
-            m_info = metrics.get(tkr, {})
+            m_info = metrics.get(tkr) or radar_m.get(tkr, {})
             pos_details.append({
                 "ticker": tkr,
                 "name": meta["name"],
-                "bucket": meta["bucket"],
+                "bucket": "STOCK_COMPOUNDER" if meta["bucket"] == "US_XETRA_RADAR" else meta["bucket"],
                 "quantity": round(q, 6),
                 "avg_price_eur": round(avg_p, 4),
                 "current_price_eur": round(cur_p, 4),
@@ -1110,9 +1178,6 @@ class DualMomentumVault1000E:
             key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
             reverse=True,
         )
-        rf_hurdle_now = max(0.0, float(metrics.get("DBXTd_EQ", {}).get("composite_mom_pct", 0.0)))
-        radar_m = self.scan_us_xetra_radar_1y(rf_hurdle=rf_hurdle_now)
-        active_tkr_set = {p["ticker"] for p in pos_details}
         us_radar_report = evaluate_us_xetra_opportunity_radar(
             vault_metrics=metrics,
             radar_metrics=radar_m,
@@ -1148,17 +1213,19 @@ class DualMomentumVault1000E:
         poll_sec: float = 1.0,
     ) -> Dict[str, Any]:
         """
-        Esegue il controllo Dual Momentum + Oro:
+        Esegue il controllo Dual Momentum + Oro + Ponte Dinamico Radar USA XETRA Zero-Hardcoding:
         - Se `paused_by_user_cashout` è attivo (e non `force_rebalance`), aggiorna solo le metriche senza comprare.
         - Fuori orario XETRA (`09:15-17:15 CET` Lun-Ven), aggiorna le metriche senza inviare ordini.
         - A mercato aperto:
           1) Primo posizionamento automatico se il Vault è ancora vuoto (`len(open_lt) == 0`);
           2) Scudo Giornaliero Anti-Crollo immediato se una posizione rompe `SMA_150` di oltre `-3,5%` (`is_hard_bear_break`);
-          3) Rotazione ordinaria settimanale (`>= 7` giorni dall'ultimo ribilanciamento) sulle sole fette deviate `>= 45 EUR`.
+          3) Rotazione ordinaria settimanale (`>= 7` giorni dall'ultimo ribilanciamento), promuovendo in autonomia
+             eventuali Super-Campioni USA del Radar su XETRA (>= +0,25 Sharpe) esclusivamente nella finestra 15:35-17:15 CET.
         """
         assert self.client is not None
         metrics = self.scan_universe_1y()
-        target_w, regime_lbl, _ = compute_dual_momentum_target_weights(metrics)
+        rf_hurdle_now = max(0.0, float(metrics.get("DBXTd_EQ", {}).get("composite_mom_pct", 0.0)))
+        radar_m = self.scan_us_xetra_radar_1y(rf_hurdle=rf_hurdle_now)
 
         dt_now_rome = (
             now.astimezone(MARKET_TZ)
@@ -1166,23 +1233,28 @@ class DualMomentumVault1000E:
             else (now.replace(tzinfo=MARKET_TZ) if now else datetime.datetime.now(MARKET_TZ))
         )
         if str(self.state.get("reboot_hold_date", "")) == dt_now_rome.date().isoformat() and not force_rebalance:
-            return self.refresh_status_only(metrics)
+            return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
         if bool(self.state.get("paused_by_user_cashout", False)) and not force_rebalance:
-            return self.refresh_status_only(metrics)
+            return self.refresh_status_only(metrics, radar_metrics=radar_m)
         if force_rebalance:
             self.state["paused_by_user_cashout"] = False
             self.state["reboot_hold_date"] = ""
 
         if not self.is_xetra_trading_window(now):
-            return self.refresh_status_only(metrics)
+            return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
         all_broker_pos = self._safe_get_positions()
         open_lt = {
             p["ticker"]: p
             for p in all_broker_pos
-            if p.get("ticker") in DUAL_MOMENTUM_UNIVERSE and float(p.get("quantity", 0.0)) > 0
+            if _is_vault_eligible_ticker(p.get("ticker")) and float(p.get("quantity", 0.0)) > 0
         }
+        target_w, regime_lbl, _ = compute_dual_momentum_target_weights(
+            metrics,
+            radar_metrics=radar_m,
+            active_vault_tickers=set(open_lt.keys()),
+        )
         intraday_open_cost = sum(
             float(p.get("quantity", 0.0)) * float(p.get("averagePrice", 0.0))
             for p in all_broker_pos
@@ -1200,17 +1272,17 @@ class DualMomentumVault1000E:
         emergency_bear_tickers = [
             tkr for tkr in open_lt
             if tkr not in ("4GLDd_EQ", "DBXTd_EQ")
-            and bool(metrics.get(tkr, {}).get("is_hard_bear_break", False))
+            and bool((metrics.get(tkr) or radar_m.get(tkr, {})).get("is_hard_bear_break", False))
             and target_w.get(tkr, 0.0) == 0.0
         ]
         due_weekly_rotation = days_since_reb >= REBALANCE_MIN_INTERVAL_DAYS
 
         if not (force_rebalance or is_initial_deploy or emergency_bear_tickers or due_weekly_rotation):
-            return self.refresh_status_only(metrics)
+            return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
         est_budget_pre = max(100.0, self.initial_budget_eur + float(self.state.get("realized_net_pnl_eur", 0.0)))
         needs_us_nyse_window = any(
-            bool(DUAL_MOMENTUM_UNIVERSE.get(tkr, {}).get("us_nyse_overlap_only", False))
+            _is_us_nyse_overlap_only(tkr)
             and (
                 tkr not in open_lt
                 or (
@@ -1231,7 +1303,7 @@ class DualMomentumVault1000E:
             and not emergency_bear_tickers
             and ny_hm < (9 * 60 + 35)
         ):
-            return self.refresh_status_only(metrics)
+            return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
         actions: List[str] = []
         did_trade = False
@@ -1257,7 +1329,7 @@ class DualMomentumVault1000E:
                 )
                 pnl = self._record_lifo_sell(tkr, q_open, cur_px, avg_px, reason=reason)
                 actions.append(
-                    f"{reason} -> SELL {q_open} {tkr} ({DUAL_MOMENTUM_UNIVERSE[tkr]['name']}) a {cur_px:.4f} EUR (PnL: {pnl:+.2f} EUR)"
+                    f"{reason} -> SELL {q_open} {tkr} ({_lookup_instrument_meta(tkr)['name']}) a {cur_px:.4f} EUR (PnL: {pnl:+.2f} EUR)"
                 )
                 open_lt.pop(tkr, None)
                 sold_tickers_phase1.add(tkr)
@@ -1314,8 +1386,8 @@ class DualMomentumVault1000E:
 
         any_unfilled_target_buy = False
         for tkr, w_tgt in sorted(target_w.items(), key=lambda kv: kv[1], reverse=True):
-            m_tkr = metrics.get(tkr, {})
-            live_px = float(m_tkr.get("live_price_eur") or DUAL_MOMENTUM_UNIVERSE[tkr]["ref_price_eur"])
+            m_tkr = metrics.get(tkr) or radar_m.get(tkr, {})
+            live_px = float(m_tkr.get("live_price_eur") or _lookup_instrument_meta(tkr)["ref_price_eur"])
             cur_p_obj = open_lt.get(tkr)
             cur_val = (
                 float(cur_p_obj.get("quantity", 0.0)) * float(cur_p_obj.get("currentPrice", live_px))
@@ -1347,7 +1419,7 @@ class DualMomentumVault1000E:
                 did_trade = True
                 actions.append(
                     f"INGRESSO DUAL MOMENTUM LIMIT ({round(w_tgt*100,1):.1f}%) -> BUY {filled_qty} {tkr} "
-                    f"({DUAL_MOMENTUM_UNIVERSE[tkr]['name']}) a {fill_px:.4f} EUR (Tot: {spent:.2f} EUR, Order ID: {ord_id})"
+                    f"({_lookup_instrument_meta(tkr)['name']}) a {fill_px:.4f} EUR (Tot: {spent:.2f} EUR, Order ID: {ord_id})"
                 )
             else:
                 any_unfilled_target_buy = True
@@ -1358,7 +1430,7 @@ class DualMomentumVault1000E:
         if actions:
             self.state["ultime_azioni_vault"] = actions
 
-        return self.refresh_status_only(metrics)
+        return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
 
 def print_vault_summary(st: Dict[str, Any]) -> None:
