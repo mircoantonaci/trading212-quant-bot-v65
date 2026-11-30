@@ -140,6 +140,10 @@ def print_eod_summary(target_day: str, do_sync: bool = False) -> None:
             f"   • Investiti: {fmt_eur(lt_inv)} su {len(lt_pos)} strumenti | "
             f"Liquidi Vault: {fmt_eur(lt_cash)} | Regime: {lt.get('regime_dual_momentum', 'N/D')}"
         )
+        us_rad = lt.get("radar_opportunita_usa_xetra_eur", {})
+        if us_rad:
+            r_icon = "🔔" if us_rad.get("action_conveniente") else "🔕"
+            print(f"   • {r_icon} RADAR USA XETRA (0% FX): {us_rad.get('advisor_message', '')}")
     print("─" * 74)
 
 

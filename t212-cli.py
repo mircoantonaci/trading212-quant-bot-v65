@@ -308,6 +308,7 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
     lt_positions = lt.get("posizioni_attive", [])
     lt_ranking = lt.get("classifica_dual_momentum_1y", [])
     lt_closed = lt.get("operazioni_chiuse", [])
+    us_radar = lt.get("radar_opportunita_usa_xetra_eur", {})
 
     cards_html = ""
     if not cartridges:
@@ -422,6 +423,35 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
           <td><span class="{in_cls}">{in_port}</span></td>
         </tr>
         """
+
+    us_radar_msg = str(us_radar.get("advisor_message") or "Radar in attesa del prossimo ciclo di scansione XETRA.")
+    us_radar_hot = bool(us_radar.get("action_conveniente", False))
+    us_radar_rows = ""
+    for ur in us_radar.get("classifica_10_usa_xetra", []):
+        rst = str(ur.get("radar_status", ""))
+        if rst == "CONVENIENTE_ORA_0PCT_FX":
+            r_badge = '<span class="badge-ok">🔔 CONVENIENTE ORA</span>'
+        elif rst == "SECONDO_DEL_SETTORE_GIA_COPERTO":
+            r_badge = '<span class="badge-ok">🟢 2° DEL SETTORE</span>'
+        elif rst == "BULL_MA_SOTTO_SOGLIA_CONVENIENZA":
+            r_badge = '<span class="badge-wait">🟡 BULL (Sotto Soglia)</span>'
+        else:
+            r_badge = '<span class="neg">🔴 SCARTATO</span>'
+        us_radar_rows += f"""
+        <tr>
+          <td><strong>{ur.get('ticker', '')}</strong> <small>{ur.get('name', '')}</small></td>
+          <td>~{float(ur.get('div_yield_est_pct', 0.0)):.1f}%</td>
+          <td>{fmt_px(float(ur.get('live_price_eur', 0.0)))}</td>
+          <td class="{'pos' if float(ur.get('ret_1m_pct', 0.0)) >= 0 else 'neg'}">{fmt_pct(float(ur.get('ret_1m_pct', 0.0)))}</td>
+          <td class="{'pos' if float(ur.get('ret_3m_pct', 0.0)) >= 0 else 'neg'}">{fmt_pct(float(ur.get('ret_3m_pct', 0.0)))}</td>
+          <td class="{'pos' if float(ur.get('ret_6m_pct', 0.0)) >= 0 else 'neg'}">{fmt_pct(float(ur.get('ret_6m_pct', 0.0)))}</td>
+          <td><strong>{float(ur.get('dm_sharpe_score', 0.0)):+.2f}</strong></td>
+          <td class="{'pos' if float(ur.get('delta_sharpe_vs_hurdle', 0.0)) >= 0.25 else 'badge-wait'}">{float(ur.get('delta_sharpe_vs_hurdle', 0.0)):+.2f}</td>
+          <td>{r_badge}</td>
+        </tr>
+        """
+    if not us_radar_rows:
+        us_radar_rows = '<tr><td colspan="9" style="color:var(--muted);text-align:center;">Radar USA XETRA in attesa di aggiornamento dati.</td></tr>'
 
     scanner_rows = ""
     for item in scanner:
@@ -667,6 +697,20 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
           </tr>
         </thead>
         <tbody>{lt_rank_rows}</tbody>
+      </table>
+
+      <div class="section-title" style="color: var(--gold-soft);">📡 Radar Dinamico Azioni USA a Basso Dividendo su XETRA (EUR • 0,00 € Comm. • 0,00% FX Fee)</div>
+      <div class="shield-bar" style="margin-bottom:14px; font-size:0.88rem;">
+        {'🔔' if us_radar_hot else '🔕'} <strong>Verdetto Consulente Automatico:</strong> {us_radar_msg}
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Campione USA (EUR XETRA)</th><th>Div.</th><th>Prezzo EUR</th>
+            <th>1 Mese</th><th>3 Mesi</th><th>6 Mesi</th><th>Score Sharpe</th><th>Delta vs Vault</th><th>Esito Radar</th>
+          </tr>
+        </thead>
+        <tbody>{us_radar_rows}</tbody>
       </table>
 
       <div class="section-title" style="color: var(--gold-soft);">📜 Storico Rotazioni & Incassi Vault {fmt_eur(lt_init)} (Operazioni Chiuse: {len(lt_closed)})</div>

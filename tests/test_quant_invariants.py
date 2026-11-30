@@ -2494,6 +2494,76 @@ class TestQuantInvariantsV11(unittest.TestCase):
         self.assertAlmostEqual(net_intraday, 0.00, delta=0.02)
         self.assertAlmostEqual(getattr(intraday_bot, "_t212_free_cash", 0.0), 100.00, delta=0.02)
 
+        # 5) Radar Dinamico Azioni USA a Basso Dividendo su XETRA (0,00 EUR comm., 0,00% FX Fee):
+        # verifica 0% overlap coi 47 titoli intraday e coi 12 del Vault, scarto dei titoli deboli e segnale solo su vantaggio Sharpe >= +0,25!
+        self.assertEqual(len(set(dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(daemon.EUR_ZERO_FEE_UNIVERSE.keys())), 0)
+        self.assertEqual(len(set(dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(dm.DUAL_MOMENTUM_UNIVERSE.keys())), 0)
+        radar_weak = {
+            "NFCd_EQ": dm.compute_instrument_momentum_metrics("NFCd_EQ", [100.0 - i * 0.12 for i in range(252)], rf_h),
+            "5APd_EQ": dm.compute_instrument_momentum_metrics("5APd_EQ", [100.0 + i * 0.02 for i in range(252)], rf_h),
+        }
+        rep_quiet = dm.evaluate_us_xetra_opportunity_radar(
+            vault_metrics=bull_metrics,
+            radar_metrics=radar_weak,
+            active_vault_tickers={"BRYNd_EQ", "LINd_EQ"},
+        )
+        self.assertFalse(rep_quiet["action_conveniente"])
+        self.assertEqual(rep_quiet["verdict_code"], "NESSUNA_AZIONE_USA_SUPERIORE_ORA")
+
+        # Se Visa (3V64d_EQ) sale con regolarità superiore e batte di >= +0,25 Sharpe il Vault, scatta l'avviso!
+        radar_strong = dict(
+            radar_weak,
+            **{
+                "3V64d_EQ": {
+                    "ticker": "3V64d_EQ",
+                    "name": "Visa Inc (EUR XETRA)",
+                    "bucket": "US_XETRA_RADAR",
+                    "sub_group": "US_PAYMENTS_NETWORK",
+                    "div_yield_est_pct": 0.7,
+                    "live_price_eur": 392.5,
+                    "ret_1m_pct": 5.5,
+                    "ret_3m_pct": 20.1,
+                    "ret_6m_pct": 40.8,
+                    "ret_12m_pct": 35.0,
+                    "composite_mom_pct": 25.1,
+                    "ann_vol_pct": 16.0,
+                    "dm_sharpe_score": round(rep_quiet["benchmark_sharpe_hurdle"] + 0.45, 4),
+                    "sma_150_dist_pct": 18.0,
+                    "is_bull_trend": True,
+                    "is_hard_bear_break": False,
+                    "bars_count": 252,
+                },
+                "M4Id_EQ": {
+                    "ticker": "M4Id_EQ",
+                    "name": "Mastercard Inc (EUR XETRA)",
+                    "bucket": "US_XETRA_RADAR",
+                    "sub_group": "US_PAYMENTS_NETWORK",
+                    "div_yield_est_pct": 0.5,
+                    "live_price_eur": 607.4,
+                    "ret_1m_pct": 6.4,
+                    "ret_3m_pct": 19.6,
+                    "ret_6m_pct": 44.1,
+                    "ret_12m_pct": 36.0,
+                    "composite_mom_pct": 25.0,
+                    "ann_vol_pct": 16.5,
+                    "dm_sharpe_score": round(rep_quiet["benchmark_sharpe_hurdle"] + 0.40, 4),
+                    "sma_150_dist_pct": 19.0,
+                    "is_bull_trend": True,
+                    "is_hard_bear_break": False,
+                    "bars_count": 252,
+                },
+            },
+        )
+        rep_hot = dm.evaluate_us_xetra_opportunity_radar(
+            vault_metrics=bull_metrics,
+            radar_metrics=radar_strong,
+            active_vault_tickers={"BRYNd_EQ", "LINd_EQ"},
+        )
+        self.assertTrue(rep_hot["action_conveniente"])
+        self.assertEqual(rep_hot["verdict_code"], "OPPORTUNITA_USA_CONVENIENTE_RILEVATA")
+        # Deduplicazione sub_group US_PAYMENTS_NETWORK: segnala solo il #1 (Visa 3V64d_EQ), non entrambi!
+        self.assertEqual([s["ticker"] for s in rep_hot["segnali_convenienti"]], ["3V64d_EQ"])
+
 
 if __name__ == "__main__":
     unittest.main()

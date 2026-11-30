@@ -166,6 +166,120 @@ DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
     },
 }
 
+US_RADAR_MIN_SHARPE_ADVANTAGE = 0.25
+
+# Radar Dinamico Osservazione: 10 Super-Campioni USA a Basso/Zero Dividendo quotati in EUR su XETRA
+# (0,00 EUR commissioni, 0,00% FX Fee, >300k EUR/giorno volume XETRA, 0% overlap con Intraday 47 e Vault 12).
+# Non comprano in automatico alle spalle dell'utente: generano un avviso matematico quando battono nettamente il Vault!
+US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
+    "3V64d_EQ": {
+        "name": "Visa Inc (EUR XETRA)",
+        "isin": "US92826C8394",
+        "yahoo": "3V64.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_PAYMENTS_NETWORK",
+        "div_yield_est_pct": 0.7,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 392.50,
+    },
+    "M4Id_EQ": {
+        "name": "Mastercard Inc (EUR XETRA)",
+        "isin": "US57636Q1040",
+        "yahoo": "M4I.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_PAYMENTS_NETWORK",
+        "div_yield_est_pct": 0.5,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 607.40,
+    },
+    "LLYd_EQ": {
+        "name": "Eli Lilly and Co (EUR XETRA)",
+        "isin": "US5324571083",
+        "yahoo": "LLY.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_BIOPHARMA_GLP1",
+        "div_yield_est_pct": 0.6,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 1273.20,
+    },
+    "1YDd_EQ": {
+        "name": "Broadcom Inc (EUR XETRA)",
+        "isin": "US11135F1012",
+        "yahoo": "1YD.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_AI_SEMICONDUCTORS",
+        "div_yield_est_pct": 0.9,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 301.00,
+    },
+    "5APd_EQ": {
+        "name": "Palo Alto Networks Inc (EUR XETRA)",
+        "isin": "US6974351057",
+        "yahoo": "5AP.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_CYBERSECURITY",
+        "div_yield_est_pct": 0.0,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 373.95,
+    },
+    "NFCd_EQ": {
+        "name": "Netflix Inc (EUR XETRA)",
+        "isin": "US64110L1061",
+        "yahoo": "NFC.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_STREAMING_MEDIA",
+        "div_yield_est_pct": 0.0,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 55.98,
+    },
+    "PTXd_EQ": {
+        "name": "Palantir Technologies Inc (EUR XETRA)",
+        "isin": "US69608A1088",
+        "yahoo": "PTX.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_ENTERPRISE_DEFENSE_AI",
+        "div_yield_est_pct": 0.0,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 157.14,
+    },
+    "639d_EQ": {
+        "name": "Spotify Technology SA (EUR XETRA)",
+        "isin": "LU1778762911",
+        "yahoo": "639.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_DIGITAL_AUDIO",
+        "div_yield_est_pct": 0.0,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 565.00,
+    },
+    "UT8d_EQ": {
+        "name": "Uber Technologies Inc (EUR XETRA)",
+        "isin": "US90353T1007",
+        "yahoo": "UT8.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_MOBILITY_PLATFORM",
+        "div_yield_est_pct": 0.0,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 60.51,
+    },
+    "ADBd_EQ": {
+        "name": "Adobe Inc (EUR XETRA)",
+        "isin": "US00724F1012",
+        "yahoo": "ADB.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_CREATIVE_CLOUD",
+        "div_yield_est_pct": 0.0,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 210.60,
+    },
+}
+
+
+def _lookup_instrument_meta(ticker: str) -> Dict[str, Any]:
+    if ticker in DUAL_MOMENTUM_UNIVERSE:
+        return DUAL_MOMENTUM_UNIVERSE[ticker]
+    return US_XETRA_LOW_DIV_RADAR_UNIVERSE[ticker]
+
 
 def load_t212_client() -> Trading212Client:
     env_key = os.environ.get("T212_API_KEY", "").strip()
@@ -187,11 +301,17 @@ def verify_zero_intraday_overlap(intraday_tickers: Optional[set[str]] = None) ->
     overlap = set(DUAL_MOMENTUM_UNIVERSE.keys()) & ref
     if overlap:
         raise RuntimeError(f"Violazione Muraglia Cinese: ticker sovrapposti col bot intraday: {sorted(overlap)}")
+    radar_overlap_intraday = set(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & ref
+    if radar_overlap_intraday:
+        raise RuntimeError(f"Violazione Muraglia Cinese Radar USA: ticker sovrapposti col bot intraday: {sorted(radar_overlap_intraday)}")
+    radar_overlap_vault = set(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(DUAL_MOMENTUM_UNIVERSE.keys())
+    if radar_overlap_vault:
+        raise RuntimeError(f"Ticker Radar USA già presenti nel Vault: {sorted(radar_overlap_vault)}")
     return True
 
 
 def fetch_daily_series_1y(ticker: str) -> List[float]:
-    meta = DUAL_MOMENTUM_UNIVERSE[ticker]
+    meta = _lookup_instrument_meta(ticker)
     sym = meta["yahoo"]
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=1y"
     req = urllib.request.Request(
@@ -217,7 +337,8 @@ def compute_instrument_momentum_metrics(
     closes: List[float],
     risk_free_comp_pct: float = 0.0,
 ) -> Dict[str, Any]:
-    meta = DUAL_MOMENTUM_UNIVERSE[ticker]
+    meta = _lookup_instrument_meta(ticker)
+    div_yield = float(meta.get("div_yield_est_pct", 0.0))
     if len(closes) < 30:
         px = float(closes[-1]) if closes else float(meta["ref_price_eur"])
         return {
@@ -225,6 +346,7 @@ def compute_instrument_momentum_metrics(
             "name": meta["name"],
             "bucket": meta["bucket"],
             "sub_group": meta["sub_group"],
+            "div_yield_est_pct": div_yield,
             "live_price_eur": round(px, 4),
             "ret_1m_pct": 0.0,
             "ret_3m_pct": 0.0,
@@ -288,6 +410,7 @@ def compute_instrument_momentum_metrics(
         "name": meta["name"],
         "bucket": meta["bucket"],
         "sub_group": meta["sub_group"],
+        "div_yield_est_pct": div_yield,
         "tax_regime_it": meta["tax_regime_it"],
         "live_price_eur": round(cur_px, 4),
         "ret_1m_pct": round(ret_1m, 2),
@@ -303,6 +426,146 @@ def compute_instrument_momentum_metrics(
         "is_bull_trend": is_bull,
         "is_hard_bear_break": hard_bear,
         "bars_count": len(closes),
+    }
+
+
+def evaluate_us_xetra_opportunity_radar(
+    vault_metrics: Dict[str, Dict[str, Any]],
+    radar_metrics: Dict[str, Dict[str, Any]],
+    active_vault_tickers: Optional[set[str]] = None,
+    min_sharpe_advantage: float = US_RADAR_MIN_SHARPE_ADVANTAGE,
+) -> Dict[str, Any]:
+    """
+    Radar Dinamico Consultivo Azioni USA a Basso Dividendo su XETRA (0,00 EUR comm., 0,00% FX Fee):
+    confronta i 10 Super-Campioni USA in EUR con i titoli azionari del Vault 900 EUR e segnala
+    `action_conveniente = True` SOLO quando un candidato USA supera TUTTI i 5 filtri istituzionali:
+    1) Trend Rialzista confermato sopra SMA 150 / SMA 100 e sopra tasso BCE XEON;
+    2) Accelerazione recente positiva (`ret_1m_pct >= +1,50%` e `ret_3m_pct >= +10,00%`);
+    3) Volatilità annualizzata da portafoglio Core (`ann_vol_pct <= 38,00%`);
+    4) Vantaggio netto di Sharpe `>= +0,25` sia sul titolo azionario più debole detenuto sia sul 2° miglior titolo del Vault;
+    5) Deduplicazione per sotto-settore (`max 1` per `sub_group`, es. Visa vs Mastercard).
+    """
+    stk_vault = sorted(
+        (m for m in vault_metrics.values() if m.get("bucket") == "STOCK_COMPOUNDER"),
+        key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
+        reverse=True,
+    )
+    active_set = active_vault_tickers or set()
+    held_stocks = sorted(
+        (m for m in stk_vault if m["ticker"] in active_set),
+        key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
+    )
+    weakest_held = held_stocks[0] if held_stocks else (stk_vault[-1] if stk_vault else None)
+    second_best_vault = stk_vault[1] if len(stk_vault) >= 2 else (stk_vault[0] if stk_vault else None)
+
+    held_sharpe = float(weakest_held["dm_sharpe_score"]) if weakest_held else 0.0
+    bench_2nd_sharpe = float(second_best_vault["dm_sharpe_score"]) if second_best_vault else 0.0
+    effective_hurdle = round(max(held_sharpe, bench_2nd_sharpe), 4)
+    benchmark_ref = (
+        second_best_vault
+        if (second_best_vault and bench_2nd_sharpe >= held_sharpe)
+        else weakest_held
+    )
+    benchmark_tkr = str(benchmark_ref["ticker"]) if benchmark_ref else "N/D"
+    swap_out_tkr = str(weakest_held["ticker"]) if weakest_held else benchmark_tkr
+
+    ranked_us = sorted(
+        radar_metrics.values(),
+        key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
+        reverse=True,
+    )
+    actionable: List[Dict[str, Any]] = []
+    full_table: List[Dict[str, Any]] = []
+    used_groups: set[str] = set()
+
+    for m in ranked_us:
+        sc = float(m.get("dm_sharpe_score", 0.0))
+        r1 = float(m.get("ret_1m_pct", 0.0))
+        r3 = float(m.get("ret_3m_pct", 0.0))
+        vol = float(m.get("ann_vol_pct", 99.0))
+        bull = bool(m.get("is_bull_trend", False))
+        bars = int(m.get("bars_count", 0))
+        delta_vs_hurdle = round(sc - effective_hurdle, 4)
+        delta_vs_held = round(sc - held_sharpe, 4)
+        grp = str(m.get("sub_group", ""))
+
+        passes_quality = (
+            bars >= 60
+            and bull
+            and r1 >= 1.50
+            and r3 >= 10.00
+            and vol <= 38.00
+            and delta_vs_hurdle >= min_sharpe_advantage
+        )
+        if passes_quality and grp not in used_groups:
+            used_groups.add(grp)
+            status_lbl = "CONVENIENTE_ORA_0PCT_FX"
+            item_copy = dict(
+                m,
+                delta_sharpe_vs_hurdle=delta_vs_hurdle,
+                delta_sharpe_vs_held=delta_vs_held,
+                suggested_swap_out_tkr=swap_out_tkr,
+                radar_status=status_lbl,
+            )
+            actionable.append(item_copy)
+        elif passes_quality and grp in used_groups:
+            status_lbl = "SECONDO_DEL_SETTORE_GIA_COPERTO"
+            item_copy = dict(
+                m,
+                delta_sharpe_vs_hurdle=delta_vs_hurdle,
+                delta_sharpe_vs_held=delta_vs_held,
+                suggested_swap_out_tkr=swap_out_tkr,
+                radar_status=status_lbl,
+            )
+        elif bull and sc > 0:
+            status_lbl = "BULL_MA_SOTTO_SOGLIA_CONVENIENZA"
+            item_copy = dict(
+                m,
+                delta_sharpe_vs_hurdle=delta_vs_hurdle,
+                delta_sharpe_vs_held=delta_vs_held,
+                suggested_swap_out_tkr=swap_out_tkr,
+                radar_status=status_lbl,
+            )
+        else:
+            status_lbl = "SCARTATO_TREND_DEBOLE_O_RIBASSISTA"
+            item_copy = dict(
+                m,
+                delta_sharpe_vs_hurdle=delta_vs_hurdle,
+                delta_sharpe_vs_held=delta_vs_held,
+                suggested_swap_out_tkr=swap_out_tkr,
+                radar_status=status_lbl,
+            )
+        full_table.append(item_copy)
+
+    if actionable:
+        top = actionable[0]
+        advisor_msg = (
+            f"SEGNALE CONVENIENTE RILEVATO: {top['ticker']} ({top['name']}, Div ~{top['div_yield_est_pct']:.1f}%) "
+            f"ha Score Sharpe {top['dm_sharpe_score']:+.2f} (3M {top['ret_3m_pct']:+.1f}%, 6M {top['ret_6m_pct']:+.1f}%) "
+            f"e batte di {top['delta_sharpe_vs_hurdle']:+.2f} pt la soglia Vault ({benchmark_tkr}: {effective_hurdle:+.2f}; "
+            f"in portafoglio ora {swap_out_tkr}: {held_sharpe:+.2f}). "
+            f"Eseguibile a 0,00 EUR comm. e 0,00% FX Fee su XETRA nella finestra 15:35-17:15 CET su tua conferma."
+        )
+        verdict = "OPPORTUNITA_USA_CONVENIENTE_RILEVATA"
+    else:
+        advisor_msg = (
+            f"NESSUNA AZIONE RICHIESTA: nessun titolo USA a basso dividendo su XETRA supera di almeno +{min_sharpe_advantage:.2f} "
+            f"lo Score Sharpe dei campioni già nel Vault ({benchmark_tkr}: {effective_hurdle:+.2f}). Restare fermi."
+        )
+        verdict = "NESSUNA_AZIONE_USA_SUPERIORE_ORA"
+
+    return {
+        "action_conveniente": bool(actionable),
+        "verdict_code": verdict,
+        "finestra_ottimale_esecuzione": "15:35-17:15 CET (XETRA + Wall Street aperte insieme: 0,00 EUR comm., 0,00% FX Fee)",
+        "benchmark_vault_tkr": benchmark_tkr,
+        "benchmark_sharpe_hurdle": effective_hurdle,
+        "weakest_held_tkr": swap_out_tkr,
+        "weakest_held_sharpe": round(held_sharpe, 4),
+        "min_sharpe_advantage_required": min_sharpe_advantage,
+        "advisor_message": advisor_msg,
+        "segnali_convenienti": actionable[:3],
+        "classifica_10_usa_xetra": full_table,
     }
 
 
@@ -509,6 +772,26 @@ class DualMomentumVault1000E:
                 risk_free_comp_pct=rf_hurdle,
             )
         return metrics
+
+    def scan_us_xetra_radar_1y(self, rf_hurdle: float = 0.0) -> Dict[str, Dict[str, Any]]:
+        """Scansiona in parallelo i 10 Super-Campioni USA a basso dividendo quotati in EUR su XETRA (0% FX Fee)."""
+        radar_tickers = list(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys())
+        series_map: Dict[str, List[float]] = {}
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {tkr: pool.submit(fetch_daily_series_1y, tkr) for tkr in radar_tickers}
+            for tkr, fut in futs.items():
+                try:
+                    series_map[tkr] = fut.result()
+                except Exception:
+                    series_map[tkr] = []
+        return {
+            tkr: compute_instrument_momentum_metrics(
+                tkr,
+                series_map.get(tkr, []),
+                risk_free_comp_pct=rf_hurdle,
+            )
+            for tkr in radar_tickers
+        }
 
     def _record_lifo_buy(self, ticker: str, qty: float, price_eur: float) -> None:
         lots = self.state.setdefault("lotti_lifo", {}).setdefault(ticker, [])
@@ -810,6 +1093,14 @@ class DualMomentumVault1000E:
             key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
             reverse=True,
         )
+        rf_hurdle_now = max(0.0, float(metrics.get("DBXTd_EQ", {}).get("composite_mom_pct", 0.0)))
+        radar_m = self.scan_us_xetra_radar_1y(rf_hurdle=rf_hurdle_now)
+        active_tkr_set = {p["ticker"] for p in pos_details}
+        us_radar_report = evaluate_us_xetra_opportunity_radar(
+            vault_metrics=metrics,
+            radar_metrics=radar_m,
+            active_vault_tickers=active_tkr_set,
+        )
         now_iso = datetime.datetime.now(MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
         self.state.update({
             "timestamp": now_iso,
@@ -828,6 +1119,7 @@ class DualMomentumVault1000E:
             "target_weights": {k: round(v * 100.0, 2) for k, v in target_w.items()},
             "posizioni_attive": sorted(pos_details, key=lambda x: x["market_value_eur"], reverse=True),
             "classifica_dual_momentum_1y": ranked_1y,
+            "radar_opportunita_usa_xetra_eur": us_radar_report,
         })
         self.save_state()
         return self.state
@@ -1036,6 +1328,20 @@ def print_vault_summary(st: Dict[str, Any]) -> None:
             f"    Valore: {p['market_value_eur']:>7.2f} € (Costo: {p['invested_eur']:>7.2f} €) | "
             f"PnL: {p['pnl_eur']:+6.2f} € ({p['pnl_pct']:+5.2f}%) | SMA150: {p['sma_150_dist_pct']:+5.2f}%"
         )
+
+    us_rad = st.get("radar_opportunita_usa_xetra_eur", {})
+    if us_rad:
+        print("\n" + "─" * 92)
+        icon_r = "🔔" if us_rad.get("action_conveniente") else "🔕"
+        print(f" 📡 RADAR AUTOMATICO AZIONI USA BASSO DIVIDENDO SU XETRA (0,00 € COMM. • 0,00% FX FEE)")
+        print("─" * 92)
+        print(f" {icon_r} {us_rad.get('advisor_message', '')}")
+        for sig in us_rad.get("segnali_convenienti", []):
+            print(
+                f"    👉 TOP USA: [{sig['ticker']:<8}] {sig['name']:<32} | Px: {sig['live_price_eur']:>7.2f} € | "
+                f"Div~{sig.get('div_yield_est_pct', 0.0):.1f}% | 3M: {sig['ret_3m_pct']:+.1f}% | 6M: {sig['ret_6m_pct']:+.1f}% | "
+                f"Sharpe: {sig['dm_sharpe_score']:+.2f} ({sig['delta_sharpe_vs_hurdle']:+.2f} vs Vault)"
+            )
 
     acts = st.get("ultime_azioni_vault", [])
     if acts:
