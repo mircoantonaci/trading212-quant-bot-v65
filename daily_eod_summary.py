@@ -104,10 +104,11 @@ def print_eod_summary(target_day: str, do_sync: bool = False) -> None:
                 f"{fmt_eur(pnl, signed=True)} ({pct:+.2f}%)"
             )
 
-    free_slots = max(0, 4 - len(cartridges))
-    print(f"\n📂 POSIZIONI APERTE A FINE SEDUTA ({len(cartridges)}/4 in Custodia Notturna C1 — {free_slots}/4 cartucce libere per domani 09:00):")
+    n_slots = int(state.get("num_cartucce_configurate", 2))
+    free_slots = max(0, n_slots - len(cartridges))
+    print(f"\n📂 POSIZIONI APERTE A FINE SEDUTA ({len(cartridges)}/{n_slots} in Custodia Notturna C1 — {free_slots}/{n_slots} cartucce libere per domani 09:00):")
     if not cartridges:
-        print("   • Nessuna posizione aperta (100% Cash EUR — 4/4 cartucce libere per domani alle 09:00).")
+        print(f"   • Nessuna posizione aperta (100% Cash EUR — {n_slots}/{n_slots} cartucce libere per domani alle 09:00).")
     else:
         for c in cartridges:
             tkr = str(c.get("ticker", "N/D"))

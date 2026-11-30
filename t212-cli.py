@@ -122,7 +122,8 @@ def cmd_status() -> None:
     free_cash = float(state.get("liquidita_libera_su_100e_eur", 0.0))
     target_val = float(state.get("target_incasso_automatico_eur", 130.0))
     kelly_budget = float(state.get("budget_composto_attivo_kelly_eur", 100.0))
-    dyn_slot = float(state.get("taglia_cartuccia_composta_eur", 25.0))
+    n_slots = int(state.get("num_cartucce_configurate", 2))
+    dyn_slot = float(state.get("taglia_cartuccia_composta_eur", round(kelly_budget / max(1, n_slots), 2)))
     daily_vault = bool(state.get("cassaforte_giornaliera_attiva", False))
     regime = state.get("regime_mercato_attivo", {})
 
@@ -135,12 +136,12 @@ def cmd_status() -> None:
     print(f"    ├─ Utili Netti Realizzati in Cassa: {fmt_eur(realized_net, signed=True)}")
     print(f"    ├─ PnL Fluttuante Cartucce Aperte:  {fmt_eur(open_pnl, signed=True)}")
     print(f"    ├─ Capitale Investito / Liquidità:  {fmt_eur(invested)} investiti | {fmt_eur(free_cash)} liberi")
-    print(f"    ├─ Budget Composto Kelly (2+2):     {fmt_eur(kelly_budget)} ({fmt_eur(dyn_slot)} per cartuccia)")
+    print(f"    ├─ Budget Composto Kelly ({n_slots} Slot):   {fmt_eur(kelly_budget)} ({fmt_eur(dyn_slot)} per cartuccia)")
     print(f"    └─ Cassaforte Mobile (>=+1,60€):    {'🔒 ATTIVA (Giveback Lock)' if daily_vault else '🔓 Corsa Libera Senza Tetto'} | Commissioni: 0,00 €")
 
     cartridges = state.get("cartucce_4x25_eur", [])
     print("\n" + "─" * 90)
-    print(f" 🎯 STATO DELLE 4 CARTUCCE ATTIVE ({len(cartridges)}/4 SLOT OCCUPATI — VINCOLO MARKOWITZ 4 SETTORI)")
+    print(f" 🎯 STATO DELLE {n_slots} CARTUCCE ATTIVE ({len(cartridges)}/{n_slots} SLOT OCCUPATI — VINCOLO MARKOWITZ SETTORI DISTINTI)")
     print("─" * 90)
     for pos in cartridges:
         slot = pos.get("slot", 0)
@@ -280,8 +281,9 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
     open_pnl = float(state.get("profitto_aperto_non_realizzato_eur", 0.0))
     invested = float(state.get("capitale_impegnato_cartucce_eur", 0.0))
     free_cash = float(state.get("liquidita_libera_su_100e_eur", 0.0))
-    dyn_slot = float(state.get("taglia_cartuccia_composta_eur", 25.0))
     kelly_budget = float(state.get("budget_composto_attivo_kelly_eur", 100.0))
+    n_slots = int(state.get("num_cartucce_configurate", 2))
+    dyn_slot = float(state.get("taglia_cartuccia_composta_eur", round(kelly_budget / max(1, n_slots), 2)))
     cycle = state.get("cycle", 0)
     updated_at = state.get("timestamp", "N/D")
 
@@ -311,11 +313,11 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
     if not cartridges:
         cards_html = f"""
         <div class="card" style="grid-column: 1 / -1; border-style: dashed; text-align: center; padding: 26px;">
-          <span class="slot-tag">4/4 CARTUCCE LIBERE IN CONTANTI EUR</span>
+          <span class="slot-tag">{n_slots}/{n_slots} CARTUCCE LIBERE IN CONTANTI EUR</span>
           <h3 style="margin-top:6px;">Nessuna posizione intraday aperta in questo istante</h3>
           <p style="color: var(--muted); font-size: 0.88rem; margin-top: 6px;">
             Tutte le voci tra 85 € e 210 € visibili sull'app Trading 212 appartengono esclusivamente al Portafoglio #2 da {fmt_eur(lt_init)}.
-            Quando il Bot Intraday sparerà una cartuccia (~25 €), comparirà qui in tempo reale.
+            Quando il Bot Intraday sparerà una cartuccia (~{fmt_eur(dyn_slot)}), comparirà qui in tempo reale.
           </p>
         </div>
         """
@@ -623,9 +625,9 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
       <div class="hero-box hero-intraday">
         <span class="hero-badge badge-blue">⚡ PORTAFOGLIO #1 • BOT INTRADAY (BASE 100,00 €)</span>
         <div class="hero-val {'pos' if net_profit >= 0 else 'neg'}">{fmt_eur(val_100)} <small style="font-size:1rem;">({fmt_eur(net_profit, True)} / {fmt_pct(net_profit)})</small></div>
-        <div style="font-size:0.86rem; color:var(--muted);">47 Colossi EUR Zero-Fee (incl. STM, Stellantis, Ferrari) • Cartucce da ~{fmt_eur(dyn_slot)}</div>
+        <div style="font-size:0.86rem; color:var(--muted);">47 Colossi EUR Zero-Fee (incl. STM, Stellantis, Ferrari) • {n_slots} Cartucce da ~{fmt_eur(dyn_slot)}</div>
         <div class="hero-sub">
-          <span>📦 Aperte ora: <strong>{len(cartridges)}/4</strong></span>
+          <span>📦 Aperte ora: <strong>{len(cartridges)}/{n_slots}</strong></span>
           <span>💶 Investiti: <strong>{fmt_eur(invested)}</strong></span>
           <span>🏦 Liquidi: <strong>{fmt_eur(free_cash)}</strong></span>
           <span>💰 Cassa Chiusa: <strong class="{'pos' if realized_net >= 0 else 'neg'}">{fmt_eur(realized_net, True)}</strong></span>
@@ -680,7 +682,7 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
 
     <!-- ================= SEZIONE PORTAFOGLIO #1: 100 € BOT INTRADAY ================= -->
     <div id="panel-intraday">
-      <div class="section-title" style="color: var(--blue);">⚡ Portafoglio #1 — Bot Intraday V11.6 (Base 100,00 € • 4 Cartucce da ~{fmt_eur(dyn_slot)} su 4 Settori Distinti)</div>
+      <div class="section-title" style="color: var(--blue);">⚡ Portafoglio #1 — Bot Intraday V11.6 (Base 100,00 € • {n_slots} Cartucce da ~{fmt_eur(dyn_slot)} su Settori Distinti)</div>
       <div class="progress-wrap">
         <div style="display:flex; justify-content:space-between; font-size:0.88rem; flex-wrap:wrap; gap:8px;">
           <strong>🎯 Traguardo Cash-Out Intraday (+30,00%): 130,00 €</strong>

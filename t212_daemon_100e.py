@@ -2283,9 +2283,9 @@ class HybridUncappedIntelligence:
                     else "FASE_2_CACCIA_ESPLOSIONI_MEZZOGIORNO_MAX2"
                 ),
                 "description": (
-                    "08:36-09:34 ET (Pre-Market & 1ª Candela 5m NYSE): Scudo Anti-Whipsaw Apertura USA (solo Esplosioni 0s RVOL>=2,2x, Max 2/4 slot; attende 09:35 ET)"
+                    "08:36-09:34 ET (Pre-Market & 1ª Candela 5m NYSE): Scudo Anti-Whipsaw Apertura USA (solo Esplosioni 0s RVOL>=2,2x, Max 2 slot; attende 09:35 ET)"
                     if is_us_prebell
-                    else "11:15 CET - 08:27 ET: Cecchino Esplosioni Straordinarie 0s (Max 2/4 Cartucce su Breakout RVOL>=2,2x o Valle Score>=88; 2 slot riservati al pomeriggio)"
+                    else "11:15 CET - 08:27 ET: Cecchino Esplosioni Straordinarie 0s (Max 2 Cartucce da ~50 EUR su Breakout RVOL>=2,2x o Valle Score>=88)"
                 ),
                 "market_open": True,
                 "allow_new_buys": True,
@@ -2965,12 +2965,12 @@ def _compute_intraday_0s_tape(quant_metrics: Dict[str, Dict[str, Any]]) -> Dict[
 def _compute_effective_budget_and_cartridge(
     total_budget_eur: float,
     realized_net_eur: float,
-    cartridges: int = 4,
+    cartridges: int = 2,
 ) -> Tuple[float, float, float]:
     """
-    V11.6 Simmetria Patrimoniale 4/4 Cartucce (Kelly Simmetrico):
-    scala proporzionalmente le 4 cartucce sull'equity effettiva (es. 94,36 EUR -> 4 x 23,59 EUR;
-    100,00 EUR -> 4 x 25,00 EUR; 112,00 EUR -> 4 x 28,00 EUR), eliminando l'asimmetria della 4ª cartuccia!
+    V11.6 Simmetria Patrimoniale Kelly Simmetrico (Default 2/2 Cartucce da ~50,00 EUR):
+    scala proporzionalmente gli N slot sull'equity effettiva (es. 99,88 EUR -> 2 x 49,94 EUR;
+    100,00 EUR -> 2 x 50,00 EUR; 112,00 EUR -> 2 x 56,00 EUR), garantendo piena simmetria tra tutte le cartucce!
     """
     n_slots = max(1, int(cartridges))
     compounded_budget_eur = round(max(40.00, float(total_budget_eur) + float(realized_net_eur)), 2)
@@ -3176,6 +3176,7 @@ def run_cycle(
     ) = _compute_daily_vault_metrics(bot.tax_tracker.data, today_prefix)
     market_breadth_above_vwap = _compute_market_breadth_above_vwap(quant_metrics)
     today_entries_count = intel.get_today_entries_count(today_prefix, bot.tax_tracker.data)
+    effective_max_daily_entries = min(MAX_DAILY_NEW_ENTRIES, max(1, int(bot.cartridges)) + 1)
 
     (
         compounded_budget_eur,
@@ -3184,7 +3185,7 @@ def run_cycle(
     ) = _compute_effective_budget_and_cartridge(bot.total_budget_eur, realized_net_eur, bot.cartridges)
 
     def _refresh_bench_candidates(vault_flag: bool) -> List[Dict[str, Any]]:
-        if intel.get_today_entries_count(today_prefix, bot.tax_tracker.data) >= MAX_DAILY_NEW_ENTRIES:
+        if intel.get_today_entries_count(today_prefix, bot.tax_tracker.data) >= effective_max_daily_entries:
             return []
         used_secs = intel.get_today_used_sectors(today_prefix, bot.tax_tracker.data)
         return [
@@ -3509,7 +3510,7 @@ def run_cycle(
     # fresca a 0s su tutta la panchina prima di ordinare i candidati d'acquisto!
     if (
         regime["allow_new_buys"]
-        and today_entries_count < MAX_DAILY_NEW_ENTRIES
+        and today_entries_count < effective_max_daily_entries
         and active_count < effective_slot_cap
         and invested_100e <= max_investable_before_4th
         and not need_full_scan
@@ -3536,7 +3537,7 @@ def run_cycle(
 
     if (
         regime["allow_new_buys"]
-        and today_entries_count < MAX_DAILY_NEW_ENTRIES
+        and today_entries_count < effective_max_daily_entries
         and active_count < effective_slot_cap
         and invested_100e <= max_investable_before_4th
     ):
@@ -3560,7 +3561,7 @@ def run_cycle(
             if (
                 active_count >= effective_slot_cap
                 or invested_100e > max_investable_before_4th
-                or today_entries_count >= MAX_DAILY_NEW_ENTRIES
+                or today_entries_count >= effective_max_daily_entries
             ):
                 break
             tkr = cand["ticker"]
@@ -3715,7 +3716,7 @@ def run_cycle(
                     active_count += 1
                     active_sectors.add(cand_sector)
                     msg = (
-                        f"INGRESSO V11.6 LIMIT PROTETTO ({cand_squad} / {cand_sector}, Lancio #{today_entries_count}/{MAX_DAILY_NEW_ENTRIES}) -> BUY {filled_qty} {tkr} ({meta['name']}) "
+                        f"INGRESSO V11.6 LIMIT PROTETTO ({cand_squad} / {cand_sector}, Lancio #{today_entries_count}/{effective_max_daily_entries}) -> BUY {filled_qty} {tkr} ({meta['name']}) "
                         f"a {fill_px:.4f} EUR (Tetto Limit MiFID: {limit_px:.4f} EUR, Tot: {est_cost:.2f} EUR) | "
                         f"Score: {score}/100 (ATR: {cand.get('atr_5m_volatility_pct', 0.0):.3f}%, RVOL: {cand.get('rvol_ratio', 0.0)}x, RSI: {rsi_5m}) | Order ID: {ord_id}"
                     )
@@ -3863,9 +3864,9 @@ def run_cycle(
         "mode": "INSTITUTIONAL_V11_6_LTS_ZERO_CEROTTI",
         "blindature_attive_v6_istituzionali": [
             f"1. Occhio Real-Time 0s GETTEX + Nastro 0s EU40/US7 V11.6 ({len(ASSET_PROFILES)}/{len(ASSET_PROFILES)} titoli in streaming 0s Monaco + Scudo Crollo 0s + Immune VIX-Crush)",
-            f"2. Selettore Cash-Regime Leader RS + 4 Settori Distinti Zero Ping-Pong ({today_entries_count}/{MAX_DAILY_NEW_ENTRIES} lanci oggi, Breadth >= 58% per aprire fuoco)",
+            f"2. Selettore Cash-Regime Leader RS + {effective_max_daily_entries} Settori Distinti Zero Ping-Pong ({today_entries_count}/{effective_max_daily_entries} lanci oggi, Breadth >= 58% per aprire fuoco)",
             "3. Marketable Limit Orders MiFID II (+1,00% cap su tick RTS 11 + Rate-Limit >= 2,05s + Quantizzazione math.floor Anti-Overrun)",
-            f"4. Simmetria Patrimoniale 4/4 Cartucce (Budget Attivo: {compounded_budget_eur:.2f} EUR -> 4 Cartucce Simmetriche da {dynamic_cartridge_eur:.2f} EUR)",
+            f"4. Simmetria Patrimoniale {bot.cartridges}/{bot.cartridges} Cartucce (Budget Attivo: {compounded_budget_eur:.2f} EUR -> {bot.cartridges} Cartucce Simmetriche da {dynamic_cartridge_eur:.2f} EUR)",
             f"5. Matrice Markowitz {len(ASSET_PROFILES)} Colossi EUR Zero-Fee + Chiusura C0 Capitolazione Breadth ({round(market_breadth_above_vwap*100,1):.1f}% >= VWAP)",
             "6. Curva Monotona Bilaterale C0 Anti-Spread (+1,00% Pre-Scudo SOL 3A Senza Buchi -> +1,30% Curva 1B -> +1,60% Scudo Mobile Senza Tetto)",
             "7. Orizzonte Anti-Rumore Browniano 5m (Stop Tesi Invalidata ~-1,40% oltre 12m + Airbag Invalicabile -1,75%)",
@@ -3878,7 +3879,8 @@ def run_cycle(
         "daily_entries_date": today_prefix,
         "daily_entries_count": today_entries_count,
         "daily_entries_sectors": sorted(today_used_sectors),
-        "max_daily_new_entries": MAX_DAILY_NEW_ENTRIES,
+        "max_daily_new_entries": effective_max_daily_entries,
+        "num_cartucce_configurate": bot.cartridges,
         "radar_onda_notturna_wall_street": overnight_status,
         "account_id": 52318994,
         "budget_iniziale_vincolato_eur": 100.00,
@@ -3924,7 +3926,7 @@ def main():
     args, _ = parser.parse_known_args()
 
     print(
-        "=== AVVIO DEMONE V11.6 LTS ANTI-SPREAD ZERO CEROTTI (8/8 BLINDATURE + CASH-REGIME LEADER RS + GETTEX 0s + MIFID LIMIT) ===",
+        "=== AVVIO DEMONE V11.6 LTS ANTI-SPREAD ZERO CEROTTI (2x50 EUR KELLY + CASH-REGIME LEADER RS + GETTEX 0s + MIFID LIMIT) ===",
         flush=True,
     )
     client = load_client()
@@ -3933,7 +3935,7 @@ def main():
         f"[RADAR DINAMICO V11.6] Universo EUR Zero-Fee attivo: {len(ASSET_PROFILES)} Colossi (40 UE incl. Green & Campioni IT-NL 0% FTT + 7 Big Tech USA in EUR, +{added_giants} verificati via ISIN, Feed GETTEX 0s)",
         flush=True,
     )
-    bot = Trading212AutonomousBot(client=client, total_budget_eur=100.00, cartridges=4, annual_target_pct=0.30)
+    bot = Trading212AutonomousBot(client=client, total_budget_eur=100.00, cartridges=2, annual_target_pct=0.30)
     intel = HybridUncappedIntelligence()
     scanner = QuantMarketScanner(cache_path=SCANNER_CACHE_PATH)
     radar = OvernightWaveRadar(cache_path=RADAR_CACHE_PATH)
@@ -3982,7 +3984,7 @@ def main():
                 f"(Cassa: {state['profitto_realizzato_in_cassa_eur']:+.2f} EUR, "
                 f"Aperto: {state['profitto_aperto_non_realizzato_eur']:+.2f} EUR, "
                 f"Cartuccia Kelly: {state['taglia_cartuccia_composta_eur']:.2f} EUR, "
-                f"Lanci Oggi: {state.get('daily_entries_count', 0)}/{MAX_DAILY_NEW_ENTRIES}) | "
+                f"Lanci Oggi: {state.get('daily_entries_count', 0)}/{state.get('max_daily_new_entries', MAX_DAILY_NEW_ENTRIES)}) | "
                 f"Radar Notte: {ov['verdict']} (Nasdaq {ov['nasdaq_change_pct']:+.2f}%, VIX {ov.get('vix_level', 16.0):.1f} [{ov['vix_fear_change_pct']:+.2f}%])",
                 flush=True,
             )

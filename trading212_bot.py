@@ -602,9 +602,9 @@ class Trading212Client:
 class Trading212AutonomousBot:
     """
     Motore decisionale autonomo per il budget di 100,00 EUR:
-    - 4 Cartucce da 25,00 EUR
-    - Take-Profit netto: +2,2% (+0,55 EUR netti a cartuccia, 0,00 EUR commissioni)
-    - Stop-Loss protettivo: -3,0% (-0,75 EUR max rischio a cartuccia)
+    - 2 Cartucce Simmetriche da 50,00 EUR (5,0% del capitale totale 1.000 EUR a slot)
+    - Take-Profit netto: +2,2% (+1,10 EUR netti a cartuccia, 0,00 EUR commissioni)
+    - Stop-Loss protettivo: -3,0% (-1,50 EUR max rischio nominale; Airbag V11.6 attivo a -1,75%)
     - Target Incasso Globale opzionale: +30,0% (130,00 EUR) con liquidazione automatica
     """
 
@@ -612,7 +612,7 @@ class Trading212AutonomousBot:
         self,
         client: Optional[Trading212Client] = None,
         total_budget_eur: float = 100.00,
-        cartridges: int = 4,
+        cartridges: int = 2,
         annual_target_pct: float = 0.30,
     ) -> None:
         self.client = client

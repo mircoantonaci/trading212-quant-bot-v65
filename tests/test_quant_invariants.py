@@ -2386,46 +2386,47 @@ class TestQuantInvariantsV11(unittest.TestCase):
         self.assertGreaterEqual(shared_broker.free, 99.99)
         self.assertEqual(len(st_init["posizioni_attive"]), 6)
 
-        # Verifica coesistenza live: con 6 posizioni aperte nel Vault 1.000 EUR + 1 ordine LIMIT pendente del Vault,
-        # `run_cycle` del bot intraday da 100 EUR NON cancella l'ordine del Vault e NON vede `active_count == 6`,
-        # ma apre liberamente la propria cartuccia intraday!
+        # Verifica coesistenza live in configurazione produzione (default `2 × 50,00 EUR`):
+        # con 6 posizioni aperte nel Vault 900 EUR + 1 ordine LIMIT pendente del Vault,
+        # `run_cycle` del bot intraday da 100 EUR NON cancella l'ordine del Vault, NON vede `active_count == 6`,
+        # dimensiona le 2 cartucce a ~49,50-50,00 EUR ciascuna, si ferma a max 2 posizioni simultanee e fissa max 3 settori/giorno!
         from unittest.mock import MagicMock
         shared_broker.pending.append({"id": "LT_PEND_GOLD", "ticker": "4GLDd_EQ", "quantity": 0.5, "type": "LIMIT"})
-        intraday_live_bot = daemon.Trading212AutonomousBot(client=shared_broker, total_budget_eur=100.0, cartridges=4, annual_target_pct=0.30)
+        intraday_live_bot = daemon.Trading212AutonomousBot(client=shared_broker, total_budget_eur=100.0, annual_target_pct=0.30)
+        self.assertEqual(intraday_live_bot.cartridges, 2)
+        self.assertAlmostEqual(intraday_live_bot.cartridge_size_eur, 50.0, places=2)
         intraday_live_bot.tax_tracker = ItalianTaxTracker730(filepath=self._tmp_tax_path)
         fake_intel = daemon.HybridUncappedIntelligence()
         fake_intel.daily_entries_date = "2026-11-23"
         fake_intel.daily_entries_count = 0
         fake_intel.daily_entries_sectors = set()
         fake_scanner = daemon.QuantMarketScanner()
+        base_cand = {
+            "is_us_giant": False,
+            "squad": "SQUADRA_2_CAVALCA_ONDA",
+            "price_feed_source": "GETTEX_STREAMING_0S",
+            "score_momentum": 76.0,
+            "velocity_bonus": 6.0,
+            "rsi_5m": 55.0,
+            "vwap_dist_pct": 0.18,
+            "intraday_open_chg_pct": 1.25,
+            "ny_open_chg_pct": 0.40,
+            "slope_30m_pct": 0.35,
+            "atr_5m_volatility_pct": 0.25,
+            "day_range_pct": 1.80,
+            "kaufman_efficiency_ratio": 0.62,
+            "rvol_ratio": 1.80,
+            "green_hook_confirmed": True,
+            "entry_hook_confirmed": True,
+            "breakout_5m": True,
+            "true_relative_strength": True,
+            "strong_for_overnight": True,
+            "has_fresh_intraday_feed": True,
+        }
         fake_scan_res = {
-            "SAPd_EQ": {
-                "ticker": "SAPd_EQ",
-                "name": "SAP SE",
-                "is_us_giant": False,
-                "squad": "SQUADRA_2_CAVALCA_ONDA",
-                "sector": "SOFTWARE_CLOUD",
-                "live_price_eur": 250.0,
-                "price_feed_source": "GETTEX_STREAMING_0S",
-                "quant_buy_score": 84.0,
-                "score_momentum": 76.0,
-                "velocity_bonus": 6.0,
-                "rsi_5m": 55.0,
-                "vwap_dist_pct": 0.18,
-                "intraday_open_chg_pct": 1.25,
-                "ny_open_chg_pct": 0.40,
-                "slope_30m_pct": 0.35,
-                "atr_5m_volatility_pct": 0.25,
-                "day_range_pct": 1.80,
-                "kaufman_efficiency_ratio": 0.62,
-                "rvol_ratio": 1.80,
-                "green_hook_confirmed": True,
-                "entry_hook_confirmed": True,
-                "breakout_5m": True,
-                "true_relative_strength": True,
-                "strong_for_overnight": True,
-                "has_fresh_intraday_feed": True,
-            }
+            "SAPd_EQ": dict(base_cand, ticker="SAPd_EQ", name="SAP SE", sector="SOFTWARE_CLOUD", live_price_eur=250.0, quant_buy_score=86.0),
+            "ASMLa_EQ": dict(base_cand, ticker="ASMLa_EQ", name="ASML Holding", sector="CHIP_LITOGRAFIA_WAFER", live_price_eur=680.0, quant_buy_score=84.0),
+            "SIEd_EQ": dict(base_cand, ticker="SIEd_EQ", name="Siemens AG", sector="AUTOMAZIONE_INDUSTRIALE", live_price_eur=190.0, quant_buy_score=82.0),
         }
         fake_radar = MagicMock()
         fake_radar.evaluate_overnight_wave.return_value = {
@@ -2448,12 +2449,24 @@ class TestQuantInvariantsV11(unittest.TestCase):
             mock_dt_c.now.return_value = dt_morn_coexist
             mock_dt_c.fromtimestamp.side_effect = datetime.datetime.fromtimestamp
             mock_dt_c.fromisoformat.side_effect = datetime.datetime.fromisoformat
-            daemon.run_cycle(intraday_live_bot, fake_intel, fake_scanner, fake_radar, cycle_num=1)
+            st_2x50 = daemon.run_cycle(intraday_live_bot, fake_intel, fake_scanner, fake_radar, cycle_num=1)
 
         self.assertNotIn("LT_PEND_GOLD", shared_broker.cancelled_ids)
+        self.assertEqual(st_2x50["num_cartucce_configurate"], 2)
+        self.assertEqual(st_2x50["max_daily_new_entries"], 3)
+        self.assertAlmostEqual(st_2x50["taglia_cartuccia_composta_eur"], 50.0, places=2)
         sap_pos = next((p for p in shared_broker.positions if p["ticker"] == "SAPd_EQ"), None)
+        asml_pos = next((p for p in shared_broker.positions if p["ticker"] == "ASMLa_EQ"), None)
+        sie_pos = next((p for p in shared_broker.positions if p["ticker"] == "SIEd_EQ"), None)
         self.assertIsNotNone(sap_pos)
+        self.assertIsNotNone(asml_pos)
+        self.assertIsNone(sie_pos)  # 3° candidato bloccato perché entrambi i 2 slot da 50 EUR sono pieni!
+        self.assertGreaterEqual(round(float(sap_pos["quantity"]) * float(sap_pos["averagePrice"]), 2), 49.00)
+        self.assertLessEqual(round(float(sap_pos["quantity"]) * float(sap_pos["averagePrice"]), 2), 50.00)
+        self.assertGreaterEqual(round(float(asml_pos["quantity"]) * float(asml_pos["averagePrice"]), 2), 49.00)
+        self.assertLessEqual(round(float(asml_pos["quantity"]) * float(asml_pos["averagePrice"]), 2), 50.00)
         shared_broker.place_market_order("SAPd_EQ", -float(sap_pos["quantity"]))
+        shared_broker.place_market_order("ASMLa_EQ", -float(asml_pos["quantity"]))
         shared_broker.pending.clear()
 
         # Simula apprezzamento +50 EUR sul Vault e incasso integrale 100% su richiesta utente:
