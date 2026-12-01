@@ -774,6 +774,31 @@ class DualMomentumVault1000E:
     def save_state(self) -> None:
         atomic_write_json(self.state_path, self.state, indent=2)
 
+    @staticmethod
+    def _fetch_gettex_live_prices(gx_map: Dict[str, str]) -> Dict[str, float]:
+        if not gx_map:
+            return {}
+        out: Dict[str, float] = {}
+        try:
+            payload = json.dumps({
+                "symbols": {"tickers": list(gx_map.keys()), "query": {"types": []}},
+                "columns": ["close"],
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://scanner.tradingview.com/germany/scan",
+                data=payload,
+                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+            )
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                for row in json.loads(resp.read().decode("utf-8")).get("data", []):
+                    tkr_hit = gx_map.get(row.get("s", ""))
+                    px_hit = float((row.get("d") or [0.0])[0] or 0.0)
+                    if tkr_hit and px_hit > 0:
+                        out[tkr_hit] = px_hit
+        except Exception:
+            pass
+        return out
+
     def scan_universe_1y(self) -> Dict[str, Dict[str, Any]]:
         tickers = list(DUAL_MOMENTUM_UNIVERSE.keys())
         series_map: Dict[str, List[float]] = {}
@@ -790,25 +815,9 @@ class DualMomentumVault1000E:
             for tkr, meta in DUAL_MOMENTUM_UNIVERSE.items()
             if meta.get("gettex")
         }
-        if gx_map:
-            try:
-                payload = json.dumps({
-                    "symbols": {"tickers": list(gx_map.keys()), "query": {"types": []}},
-                    "columns": ["close"],
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    "https://scanner.tradingview.com/germany/scan",
-                    data=payload,
-                    headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
-                )
-                with urllib.request.urlopen(req, timeout=4) as resp:
-                    for row in json.loads(resp.read().decode("utf-8")).get("data", []):
-                        tkr_hit = gx_map.get(row.get("s", ""))
-                        px_hit = float((row.get("d") or [0.0])[0] or 0.0)
-                        if tkr_hit and px_hit > 0 and series_map.get(tkr_hit):
-                            series_map[tkr_hit][-1] = px_hit
-            except Exception:
-                pass
+        for tkr_hit, px_hit in self._fetch_gettex_live_prices(gx_map).items():
+            if series_map.get(tkr_hit):
+                series_map[tkr_hit][-1] = px_hit
 
         xeon_m = compute_instrument_momentum_metrics("DBXTd_EQ", series_map.get("DBXTd_EQ", []), 0.0)
         rf_hurdle = max(0.0, float(xeon_m.get("composite_mom_pct", 0.0)))
@@ -841,25 +850,9 @@ class DualMomentumVault1000E:
             for tkr, meta in US_XETRA_LOW_DIV_RADAR_UNIVERSE.items()
             if meta.get("gettex")
         }
-        if gx_map:
-            try:
-                payload = json.dumps({
-                    "symbols": {"tickers": list(gx_map.keys()), "query": {"types": []}},
-                    "columns": ["close"],
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    "https://scanner.tradingview.com/germany/scan",
-                    data=payload,
-                    headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
-                )
-                with urllib.request.urlopen(req, timeout=4) as resp:
-                    for row in json.loads(resp.read().decode("utf-8")).get("data", []):
-                        tkr_hit = gx_map.get(row.get("s", ""))
-                        px_hit = float((row.get("d") or [0.0])[0] or 0.0)
-                        if tkr_hit and px_hit > 0 and series_map.get(tkr_hit):
-                            series_map[tkr_hit][-1] = px_hit
-            except Exception:
-                pass
+        for tkr_hit, px_hit in self._fetch_gettex_live_prices(gx_map).items():
+            if series_map.get(tkr_hit):
+                series_map[tkr_hit][-1] = px_hit
 
         return {
             tkr: compute_instrument_momentum_metrics(

@@ -2381,7 +2381,10 @@ class TestQuantInvariantsV11(unittest.TestCase):
         shared_broker = _SharedAccountBroker()
         vault = dm.DualMomentumVault1000E(client=shared_broker, state_path=self._tmp_lt_path, initial_budget_eur=900.0)
         dt_open = datetime.datetime(2026, 11, 24, 9, 45, 0, tzinfo=daemon.MARKET_TZ)
-        with patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series[t]):
+        with (
+            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series[t]),
+            patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
+        ):
             st_init = vault.run_rebalance_cycle(now=dt_open, poll_sec=0.0)
         self.assertGreaterEqual(st_init["invested_cost_eur"], 870.0)
         self.assertLessEqual(st_init["invested_cost_eur"], 900.01)
@@ -2480,7 +2483,10 @@ class TestQuantInvariantsV11(unittest.TestCase):
         visa_rot_series["LINd_EQ"] = [410.0 + i * 0.04 for i in range(252)]
         dt_7d_morn = datetime.datetime(2026, 12, 1, 11, 0, 0, tzinfo=daemon.MARKET_TZ)
         dt_7d_nyse = datetime.datetime(2026, 12, 1, 15, 40, 0, tzinfo=daemon.MARKET_TZ)
-        with patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: visa_rot_series[t]):
+        with (
+            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: visa_rot_series[t]),
+            patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
+        ):
             vault.run_rebalance_cycle(now=dt_7d_morn, poll_sec=0.0)
             self.assertIsNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
             vault.run_rebalance_cycle(now=dt_7d_nyse, poll_sec=0.0)
@@ -2489,7 +2495,10 @@ class TestQuantInvariantsV11(unittest.TestCase):
         # Simula apprezzamento +50 EUR sul Vault e incasso integrale 100% su richiesta utente:
         for p_lt in shared_broker.positions:
             p_lt["currentPrice"] = round(float(p_lt["averagePrice"]) * 1.05, 4)
-        with patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series[t]):
+        with (
+            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series[t]),
+            patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
+        ):
             acts_cashout = vault.cashout(profits_only=False)
         self.assertTrue(len(acts_cashout) >= 6)
         self.assertTrue(vault.state["paused_by_user_cashout"])
