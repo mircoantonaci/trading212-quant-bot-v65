@@ -1331,7 +1331,11 @@ class DualMomentumVault1000E:
         est_budget = max(100.0, self.initial_budget_eur + realized_before)
 
         for tkr, p in list(open_lt.items()):
-            if not (force_rebalance or is_initial_deploy or due_weekly_rotation) and tkr not in emergency_bear_tickers:
+            if (
+                not (force_rebalance or is_initial_deploy or due_weekly_rotation)
+                and tkr not in emergency_bear_tickers
+                and not (bool(emergency_bear_tickers) and tkr == "DBXTd_EQ")
+            ):
                 continue
             q_open = float(p.get("quantity", 0.0))
             avg_px = float(p.get("averagePrice", 0.0))
@@ -1400,11 +1404,22 @@ class DualMomentumVault1000E:
         available_vault_cash = round(max(0.0, compounded_budget - current_cost_sum), 2)
 
         try:
-            acct_cash = self.client.get_account_cash()
-            # Riserva sempre al centesimo la quota liquida non ancora investita dei 100,00 EUR del bot intraday!
-            intraday_reserved_cash = max(0.0, round(100.0 - intraday_open_cost, 2))
-            broker_safe_free = max(0.0, float(acct_cash.get("free", available_vault_cash)) - intraday_reserved_cash)
-            available_vault_cash = min(available_vault_cash, round(broker_safe_free, 2))
+            max_cash_polls = 4 if (any_sell_order_phase1 and poll_sec > 0) else 1
+            for _attempt_cash in range(max_cash_polls):
+                fresh_pos = self._safe_get_positions()
+                intraday_open_cost = sum(
+                    float(p.get("quantity", 0.0)) * float(p.get("averagePrice", 0.0))
+                    for p in fresh_pos
+                    if p.get("ticker") in EUR_ZERO_FEE_UNIVERSE and float(p.get("quantity", 0.0)) > 0
+                )
+                acct_cash = self.client.get_account_cash()
+                # Riserva sempre al centesimo la quota liquida non ancora investita dei 100,00 EUR del bot intraday!
+                intraday_reserved_cash = max(0.0, round(100.0 - intraday_open_cost, 2))
+                broker_safe_free = max(0.0, float(acct_cash.get("free", available_vault_cash)) - intraday_reserved_cash)
+                if broker_safe_free + 10.0 >= available_vault_cash or _attempt_cash == max_cash_polls - 1:
+                    available_vault_cash = min(available_vault_cash, round(broker_safe_free, 2))
+                    break
+                time.sleep(2.0)
         except Exception:
             pass
 
@@ -1419,7 +1434,7 @@ class DualMomentumVault1000E:
             )
             tgt_val = round(compounded_budget * w_tgt, 2)
             needed_eur = round(tgt_val - cur_val, 2)
-            min_delta = 15.0 if (is_initial_deploy or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
+            min_delta = 15.0 if (force_rebalance or is_initial_deploy or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
             if needed_eur < min_delta:
                 continue
             if available_vault_cash < 15.0:
