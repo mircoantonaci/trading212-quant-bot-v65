@@ -477,20 +477,23 @@ def evaluate_us_xetra_opportunity_radar(
         key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
         reverse=True,
     )
+    gold_bull_radar = bool(vault_metrics.get("4GLDd_EQ", {}).get("is_bull_trend", True))
+    n_stk_slots = 2 if gold_bull_radar else 3
     active_set = active_vault_tickers or set()
+    held_radar_stocks = [rm for rt, rm in radar_metrics.items() if rt in active_set]
     held_stocks = sorted(
-        (m for m in stk_vault if m["ticker"] in active_set),
+        [m for m in stk_vault if m["ticker"] in active_set] + held_radar_stocks,
         key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
     )
     weakest_held = held_stocks[0] if held_stocks else (stk_vault[-1] if stk_vault else None)
-    second_best_vault = stk_vault[1] if len(stk_vault) >= 2 else (stk_vault[0] if stk_vault else None)
+    nth_best_vault = stk_vault[n_stk_slots - 1] if len(stk_vault) >= n_stk_slots else (stk_vault[-1] if stk_vault else None)
 
     held_sharpe = float(weakest_held["dm_sharpe_score"]) if weakest_held else 0.0
-    bench_2nd_sharpe = float(second_best_vault["dm_sharpe_score"]) if second_best_vault else 0.0
-    effective_hurdle = round(max(held_sharpe, bench_2nd_sharpe), 4)
+    bench_nth_sharpe = float(nth_best_vault["dm_sharpe_score"]) if nth_best_vault else 0.0
+    effective_hurdle = round(max(held_sharpe, bench_nth_sharpe), 4)
     benchmark_ref = (
-        second_best_vault
-        if (second_best_vault and bench_2nd_sharpe >= held_sharpe)
+        nth_best_vault
+        if (nth_best_vault and bench_nth_sharpe >= held_sharpe)
         else weakest_held
     )
     benchmark_tkr = str(benchmark_ref["ticker"]) if benchmark_ref else "N/D"
@@ -503,11 +506,18 @@ def evaluate_us_xetra_opportunity_radar(
     )
     actionable: List[Dict[str, Any]] = []
     full_table: List[Dict[str, Any]] = []
-    used_groups: set[str] = {
-        str(m.get("sub_group", ""))
-        for m in stk_vault[:2]
-        if m.get("sub_group")
-    }
+    used_groups: set[str] = (
+        {
+            str(m.get("sub_group", ""))
+            for m in stk_vault[:n_stk_slots]
+            if m.get("sub_group")
+        }
+        | {
+            str(m.get("sub_group", ""))
+            for m in held_stocks
+            if m.get("sub_group")
+        }
+    )
 
     for m in ranked_us:
         sc = float(m.get("dm_sharpe_score", 0.0))
@@ -623,10 +633,17 @@ def compute_dual_momentum_target_weights(
 
     gold_m = metrics_by_ticker.get("4GLDd_EQ", {})
     gold_bull = bool(gold_m.get("is_bull_trend", True))
-    base_gold_w = 0.20 if gold_bull else 0.10
-    weights["4GLDd_EQ"] = base_gold_w
+    base_gold_w = 0.20 if gold_bull else 0.00
+    if base_gold_w > 0.0:
+        weights["4GLDd_EQ"] = base_gold_w
 
-    # 1) Selezione Top 2 ETF Engines (2 x 22,5% = 45,0%)
+    etf_slot_w = 0.225 if gold_bull else 0.250
+    total_etf_budget = round(2 * etf_slot_w, 4)
+    max_stk_slots = 2 if gold_bull else 3
+    stk_slot_w = 0.150
+    total_stk_budget = round(max_stk_slots * stk_slot_w, 4)
+
+    # 1) Selezione Top 2 ETF Engines (45,0% se Oro Verde, 50,0% se Oro Rosso)
     etf_cands = sorted(
         (
             m for m in metrics_by_ticker.values()
@@ -646,10 +663,10 @@ def compute_dual_momentum_target_weights(
         if len(chosen_etfs) == 2:
             break
     for em in chosen_etfs:
-        weights[em["ticker"]] = round(weights.get(em["ticker"], 0.0) + 0.225, 4)
-    unfilled_etf_w = round(0.45 - 0.225 * len(chosen_etfs), 4)
+        weights[em["ticker"]] = round(weights.get(em["ticker"], 0.0) + etf_slot_w, 4)
+    unfilled_etf_w = round(total_etf_budget - etf_slot_w * len(chosen_etfs), 4)
 
-    # 2) Selezione Top 2 Stock Compounders (2 x 15,0% = 30,0%) + Ponte Dinamico Radar USA XETRA Zero-Hardcoding
+    # 2) Selezione Top Stock Compounders (2 x 15% = 30% se Oro Verde; 3 x 15% = 45% se Oro Rosso) + Ponte Radar USA
     pool_stocks: List[Dict[str, Any]] = [
         m for m in metrics_by_ticker.values()
         if m.get("bucket") == "STOCK_COMPOUNDER" and bool(m.get("is_bull_trend", False))
@@ -681,17 +698,18 @@ def compute_dual_momentum_target_weights(
             continue
         chosen_stocks.append(sm)
         used_stk_groups.add(grp)
-        if len(chosen_stocks) == 2:
+        if len(chosen_stocks) == max_stk_slots:
             break
     for sm in chosen_stocks:
-        weights[sm["ticker"]] = round(weights.get(sm["ticker"], 0.0) + 0.150, 4)
-    unfilled_stk_w = round(0.30 - 0.150 * len(chosen_stocks), 4)
+        weights[sm["ticker"]] = round(weights.get(sm["ticker"], 0.0) + stk_slot_w, 4)
+    unfilled_stk_w = round(total_stk_budget - stk_slot_w * len(chosen_stocks), 4)
 
-    defensive_overflow = round((0.20 - base_gold_w) + unfilled_etf_w + unfilled_stk_w, 4)
+    defensive_overflow = round(unfilled_etf_w + unfilled_stk_w, 4)
     if defensive_overflow > 0 and gold_bull:
-        extra_gold = min(round(0.35 - weights["4GLDd_EQ"], 4), round(defensive_overflow * 0.50, 4))
+        cur_gold = weights.get("4GLDd_EQ", 0.0)
+        extra_gold = min(round(0.35 - cur_gold, 4), round(defensive_overflow * 0.50, 4))
         if extra_gold > 0:
-            weights["4GLDd_EQ"] = round(weights["4GLDd_EQ"] + extra_gold, 4)
+            weights["4GLDd_EQ"] = round(cur_gold + extra_gold, 4)
             defensive_overflow = round(defensive_overflow - extra_gold, 4)
 
     xeon_w = round(0.05 + defensive_overflow, 4)
@@ -703,15 +721,20 @@ def compute_dual_momentum_target_weights(
         weights["DBXTd_EQ"] = round(max(0.0, weights.get("DBXTd_EQ", 0.0) + (1.0 - tot_w)), 4)
 
     active_risk_slots = len(chosen_etfs) + len(chosen_stocks)
-    if active_risk_slots == 4:
-        regime_label = "FULL_BULL_MOMENTUM_4_SU_4_ATTIVI"
-        notes.append("Tutti i 4 motori di crescita (2 ETF + 2 Azioni Leader) sono in trend rialzista sopra SMA e sopra tasso BCE.")
+    target_risk_slots = 2 + max_stk_slots
+    if active_risk_slots == target_risk_slots:
+        if gold_bull:
+            regime_label = "FULL_BULL_MOMENTUM_4_SU_4_ATTIVI"
+            notes.append("Tutti i 4 motori di crescita (2 ETF + 2 Azioni Leader) + Oro Fisico sono in trend rialzista sopra SMA.")
+        else:
+            regime_label = "FULL_BULL_95PCT_5_SU_5_ZERO_ORO_ROSSO"
+            notes.append("Oro sotto SMA (0%): 95% del Vault attivo su 2 ETF Globali (50%) + 3 Campioni Azionari/USA (45%) + 5% XEON.")
     elif active_risk_slots >= 2:
-        regime_label = f"SELETTIVO_IBRIDO_{active_risk_slots}_SU_4_CON_SCUDO_ORO_XEON"
-        notes.append(f"{active_risk_slots}/4 slot azionari in trend positivo; le quote deboli sono protette in Oro Fisico e Monetario BCE.")
+        regime_label = f"SELETTIVO_IBRIDO_{active_risk_slots}_SU_{target_risk_slots}_CON_SCUDO_XEON"
+        notes.append(f"{active_risk_slots}/{target_risk_slots} slot azionari in trend positivo; le quote deboli sono protette in Monetario BCE / Oro.")
     else:
         regime_label = "SCUDO_DIFENSIVO_BEAR_MARKET_ORO_E_XEON"
-        notes.append("Mercati azionari sotto media di lungo periodo: capitale protetto in Oro Fisico + Tasso BCE XEON.")
+        notes.append("Mercati azionari sotto media di lungo periodo: capitale protetto in Oro Fisico (se verde) + Tasso BCE XEON.")
 
     return {k: v for k, v in weights.items() if v > 0}, regime_label, notes
 
@@ -1264,7 +1287,7 @@ class DualMomentumVault1000E:
         is_initial_deploy = (len(open_lt) == 0) or (last_reb_ts == 0.0) or (init_cost_check < self.initial_budget_eur * 0.95)
         emergency_bear_tickers = [
             tkr for tkr in open_lt
-            if tkr not in ("4GLDd_EQ", "DBXTd_EQ")
+            if tkr != "DBXTd_EQ"
             and bool((metrics.get(tkr) or radar_m.get(tkr, {})).get("is_hard_bear_break", False))
             and target_w.get(tkr, 0.0) == 0.0
         ]
@@ -1301,6 +1324,7 @@ class DualMomentumVault1000E:
         actions: List[str] = []
         did_trade = False
         sold_tickers_phase1: set[str] = set()
+        any_sell_order_phase1: set[str] = set()
 
         # FASE 1: VENDITE (uscita da posizioni non più in target o riduzione eccessi >= MIN_TRADE_DELTA_EUR)
         realized_before = float(self.state.get("realized_net_pnl_eur", 0.0))
@@ -1326,16 +1350,18 @@ class DualMomentumVault1000E:
                 )
                 open_lt.pop(tkr, None)
                 sold_tickers_phase1.add(tkr)
+                any_sell_order_phase1.add(tkr)
                 did_trade = True
                 if poll_sec > 0:
                     time.sleep(0.35)
-            elif (cur_val - tgt_val) >= MIN_TRADE_DELTA_EUR and (force_rebalance or due_weekly_rotation):
+            elif (cur_val - tgt_val) >= MIN_TRADE_DELTA_EUR and (force_rebalance or due_weekly_rotation or bool(emergency_bear_tickers)):
                 excess_eur = cur_val - tgt_val
                 q_trim = round(math.floor((excess_eur / cur_px) * 10000.0) / 10000.0, 4)
                 if 0 < q_trim < q_open:
                     self.client.place_market_order(ticker=tkr, quantity=-q_trim)
                     pnl = self._record_lifo_sell(tkr, q_trim, cur_px, avg_px, reason="RIBILANCIAMENTO_PESO_TARGET")
                     p["quantity"] = round(q_open - q_trim, 6)
+                    any_sell_order_phase1.add(tkr)
                     actions.append(
                         f"RIBILANCIAMENTO TARGET -> SELL {q_trim} {tkr} a {cur_px:.4f} EUR (PnL: {pnl:+.2f} EUR)"
                     )
@@ -1343,17 +1369,22 @@ class DualMomentumVault1000E:
                     if poll_sec > 0:
                         time.sleep(0.35)
 
-        if sold_tickers_phase1 and poll_sec > 0:
+        if any_sell_order_phase1 and poll_sec > 0:
             sell_deadline = time.time() + max(12.0, poll_sec)
             while time.time() < sell_deadline:
                 time.sleep(1.5)
                 try:
+                    pend_sells = {
+                        o.get("ticker")
+                        for o in self.client.get_pending_orders()
+                        if o.get("ticker") in any_sell_order_phase1
+                    }
                     rem_pos = {
                         p.get("ticker")
                         for p in self._safe_get_positions()
                         if p.get("ticker") in sold_tickers_phase1 and float(p.get("quantity", 0.0)) > 1e-6
                     }
-                    if not rem_pos:
+                    if not pend_sells and not rem_pos:
                         break
                 except Exception:
                     break

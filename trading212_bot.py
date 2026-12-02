@@ -605,7 +605,7 @@ class Trading212AutonomousBot:
     - 2 Cartucce Simmetriche da 50,00 EUR (5,0% del capitale totale 1.000 EUR a slot)
     - Take-Profit netto: +2,2% (+1,10 EUR netti a cartuccia, 0,00 EUR commissioni)
     - Stop-Loss protettivo: -3,0% (-1,50 EUR max rischio nominale; Airbag V11.6 attivo a -1,75%)
-    - Target Incasso Globale opzionale: +30,0% (130,00 EUR) con liquidazione automatica
+    - Interesse Composto di Kelly Senza Soffitto (`annual_target_pct=None` di default; opzionale se impostato)
     """
 
     def __init__(
@@ -613,7 +613,7 @@ class Trading212AutonomousBot:
         client: Optional[Trading212Client] = None,
         total_budget_eur: float = 100.00,
         cartridges: int = 2,
-        annual_target_pct: float = 0.30,
+        annual_target_pct: Optional[float] = None,
     ) -> None:
         self.client = client
         self.total_budget_eur = total_budget_eur
@@ -621,8 +621,12 @@ class Trading212AutonomousBot:
         self.cartridge_size_eur = round(total_budget_eur / cartridges, 2)
         self.take_profit_pct = 0.022  # +2.2%
         self.stop_loss_pct = -0.030   # -3.0%
-        self.annual_target_pct = annual_target_pct  # +30% (130.00 EUR)
-        self.target_equity_eur = round(total_budget_eur * (1.0 + annual_target_pct), 2)
+        self.annual_target_pct = annual_target_pct
+        self.target_equity_eur: Optional[float] = (
+            round(total_budget_eur * (1.0 + float(annual_target_pct)), 2)
+            if annual_target_pct is not None and float(annual_target_pct) > 0.0
+            else None
+        )
         self.tax_tracker = ItalianTaxTracker730()
 
     def liquidate_all_for_withdrawal(self) -> List[Dict[str, Any]]:

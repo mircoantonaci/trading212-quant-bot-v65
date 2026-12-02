@@ -365,6 +365,16 @@ class TestQuantInvariantsV11(unittest.TestCase):
             self.assertEqual(broker.orders, [])
             self.assertEqual(st2["regime_mercato_attivo"]["code"], "TARGET_30PCT_RAGGIUNTO_CONTO_IN_CASSAFORTE")
 
+            # Modalità Produzione Passo 1 (`annual_target_pct=None` di default): NESSUN spegnimento a 130 EUR, continua in Kelly Composto!
+            uncapped_bot = daemon.Trading212AutonomousBot(client=broker, total_budget_eur=100.0)
+            self.assertIsNone(uncapped_bot.target_equity_eur)
+            uncapped_bot.tax_tracker = ItalianTaxTracker730(filepath=tmp_tax)
+            uncapped_bot.tax_tracker.data["target_30pct_raggiunto_blocco_attivo"] = False
+            uncapped_bot.tax_tracker.save()
+            st_uncapped = daemon.run_cycle(uncapped_bot, intel, scanner, _DummyRadar(), 3)
+            self.assertNotEqual(st_uncapped["regime_mercato_attivo"]["code"], "TARGET_30PCT_RAGGIUNTO_CONTO_IN_CASSAFORTE")
+            self.assertAlmostEqual(st_uncapped["taglia_cartuccia_composta_eur"], 65.10, places=2)
+
         for p in (tmp_tax, tmp_state):
             if os.path.exists(p):
                 os.remove(p)
@@ -2313,7 +2323,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
         # Non deve mai prendere insieme SXRVd_EQ e QDVEd_EQ (stesso sub_group US_TECH_GROWTH)
         self.assertFalse("SXRVd_EQ" in w_bull and "QDVEd_EQ" in w_bull)
 
-        # 3) Regime Bear (tutte le azioni ed ETF sotto SMA_150): 100% protetto in Oro Fisico (35%) + Monetario BCE XEON (65%)!
+        # 3) Regime Bear (tutte le azioni ed ETF sotto SMA_150, Oro verde): 100% protetto in Oro Fisico (35%) + Monetario BCE XEON (65%)!
         bear_series = dict(bull_series)
         for eq_tkr in ("SXRVd_EQ", "QDVEd_EQ", "IS3Rd_EQ", "XDEQQd_EQ", "IQQ0d_EQ", "BRYNd_EQ", "LINd_EQ", "RENa_EQ", "WKLa_EQ", "ADa_EQ"):
             bear_series[eq_tkr] = [100.0 - i * 0.15 for i in range(252)]
@@ -2324,6 +2334,22 @@ class TestQuantInvariantsV11(unittest.TestCase):
         self.assertEqual(set(w_bear.keys()), {"4GLDd_EQ", "DBXTd_EQ"})
         self.assertAlmostEqual(w_bear["4GLDd_EQ"], 0.35, places=4)
         self.assertAlmostEqual(w_bear["DBXTd_EQ"], 0.65, places=4)
+
+        # 3b) Passo 1 Completo ("Zero Soldi su Semafori Rossi"):
+        # - Se Azioni/ETF sono in Bull ma l'Oro è in Bear: 0% Oro, 50% (2x25%) Top 2 ETF, 45% (3x15%) Top 3 Azioni, 5% XEON!
+        bull_no_gold_series = dict(bull_series, **{"4GLDd_EQ": [120.0 - i * 0.12 for i in range(252)]})
+        bull_no_gold_m = {t: dm.compute_instrument_momentum_metrics(t, s, rf_h) for t, s in bull_no_gold_series.items()}
+        w_bng, lbl_bng, _ = dm.compute_dual_momentum_target_weights(bull_no_gold_m)
+        self.assertAlmostEqual(sum(w_bng.values()), 1.0, places=4)
+        self.assertEqual(lbl_bng, "FULL_BULL_95PCT_5_SU_5_ZERO_ORO_ROSSO")
+        self.assertNotIn("4GLDd_EQ", w_bng)
+        self.assertAlmostEqual(w_bng["DBXTd_EQ"], 0.05, places=4)
+        self.assertEqual(len([k for k in w_bng if k != "DBXTd_EQ"]), 5)  # 2 ETF (50%) + 3 Azioni (45%)!
+        # - Se SIA Azioni/ETF SIA l'Oro sono in Bear: 100% protetto nel Salvadanaio Tasso BCE XEON (`DBXTd_EQ`)!
+        all_bear_series = dict(bear_series, **{"4GLDd_EQ": [120.0 - i * 0.12 for i in range(252)]})
+        all_bear_m = {t: dm.compute_instrument_momentum_metrics(t, s, rf_h) for t, s in all_bear_series.items()}
+        w_all_bear, _, _ = dm.compute_dual_momentum_target_weights(all_bear_m)
+        self.assertEqual(w_all_bear, {"DBXTd_EQ": 1.0})
 
         # 4) Esecuzione reale simulata + Muraglia Cinese contabile + Incasso Immediato 100% (`cashout`)
         class _SharedAccountBroker:

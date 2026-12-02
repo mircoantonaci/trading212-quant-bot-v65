@@ -3157,9 +3157,13 @@ def run_cycle(
         - float(bot.tax_tracker.data.get("minusvalenze_lorde_eur", 0.0)),
         2,
     )
-    # V11.2 Blocco Permanente Anti-Churn al raggiungimento del Target +30% (130,00 EUR)
-    target_30pct_locked = bool(bot.tax_tracker.data.get("target_30pct_raggiunto_blocco_attivo", False)) or (
-        realized_net_eur >= round(bot.target_equity_eur - bot.total_budget_eur, 2)
+    # V11.2 Blocco Permanente Anti-Churn (attivo SOLO se `bot.target_equity_eur` è esplicitamente configurato)
+    target_30pct_locked = (
+        bot.target_equity_eur is not None
+        and (
+            bool(bot.tax_tracker.data.get("target_30pct_raggiunto_blocco_attivo", False))
+            or realized_net_eur >= round(bot.target_equity_eur - bot.total_budget_eur, 2)
+        )
     )
     if target_30pct_locked:
         regime = dict(regime)
@@ -3495,7 +3499,7 @@ def run_cycle(
         regime = dict(regime)
         regime["allow_new_buys"] = False
         regime["code"] = "ATTESA_RIPARTENZA_DA_ZERO_DOMANI_09_00"
-    elif pre_entry_equity >= bot.target_equity_eur:
+    elif bot.target_equity_eur is not None and pre_entry_equity >= bot.target_equity_eur:
         regime = dict(regime)
         regime["allow_new_buys"] = False
         regime["code"] = "TARGET_30PCT_RAGGIUNTO_CONTO_IN_CASSAFORTE"
@@ -3809,8 +3813,8 @@ def run_cycle(
     virtual_100e_equity = round(bot.total_budget_eur + realized_net_eur + unrealized_pnl_100e, 2)
     free_cash_100e = round(max(0.0, compounded_budget_eur - invested_100e), 2)
 
-    # 6. Verifica Target Annuale +30% (130,00 EUR) — Liquidazione Atomica Unica a Mercato Aperto & Blocco Permanente Zero-Churn
-    if virtual_100e_equity >= bot.target_equity_eur:
+    # 6. Verifica Target Opzionale — Liquidazione Atomica Unica a Mercato Aperto & Blocco Permanente Zero-Churn (disattivato in modalità Kelly Senza Tetto)
+    if bot.target_equity_eur is not None and virtual_100e_equity >= bot.target_equity_eur:
         already_locked = bool(bot.tax_tracker.data.get("target_30pct_raggiunto_blocco_attivo", False))
         if (pos_by_ticker or pending_by_ticker or not already_locked):
             liquidated_now = False
@@ -3926,7 +3930,7 @@ def main():
     args, _ = parser.parse_known_args()
 
     print(
-        "=== AVVIO DEMONE V11.6 LTS ANTI-SPREAD ZERO CEROTTI (2x50 EUR KELLY + CASH-REGIME LEADER RS + GETTEX 0s + MIFID LIMIT) ===",
+        "=== AVVIO DEMONE V11.6 LTS ANTI-SPREAD ZERO CEROTTI (2x50 EUR KELLY SENZA TETTO + CASH-REGIME LEADER RS + GETTEX 0s + MIFID LIMIT) ===",
         flush=True,
     )
     client = load_client()
@@ -3935,7 +3939,7 @@ def main():
         f"[RADAR DINAMICO V11.6] Universo EUR Zero-Fee attivo: {len(ASSET_PROFILES)} Colossi (40 UE incl. Green & Campioni IT-NL 0% FTT + 7 Big Tech USA in EUR, +{added_giants} verificati via ISIN, Feed GETTEX 0s)",
         flush=True,
     )
-    bot = Trading212AutonomousBot(client=client, total_budget_eur=100.00, cartridges=2, annual_target_pct=0.30)
+    bot = Trading212AutonomousBot(client=client, total_budget_eur=100.00, cartridges=2, annual_target_pct=None)
     intel = HybridUncappedIntelligence()
     scanner = QuantMarketScanner(cache_path=SCANNER_CACHE_PATH)
     radar = OvernightWaveRadar(cache_path=RADAR_CACHE_PATH)

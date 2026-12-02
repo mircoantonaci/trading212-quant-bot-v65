@@ -120,7 +120,8 @@ def cmd_status() -> None:
     open_pnl = float(state.get("profitto_aperto_non_realizzato_eur", 0.0))
     invested = float(state.get("capitale_impegnato_cartucce_eur", 0.0))
     free_cash = float(state.get("liquidita_libera_su_100e_eur", 0.0))
-    target_val = float(state.get("target_incasso_automatico_eur", 130.0))
+    raw_target = state.get("target_incasso_automatico_eur")
+    target_str = fmt_eur(float(raw_target)) if raw_target is not None else "♾️ Senza Tetto (Interesse Composto Kelly)"
     kelly_budget = float(state.get("budget_composto_attivo_kelly_eur", 100.0))
     n_slots = int(state.get("num_cartucce_configurate", 2))
     dyn_slot = float(state.get("taglia_cartuccia_composta_eur", round(kelly_budget / max(1, n_slots), 2)))
@@ -132,7 +133,7 @@ def cmd_status() -> None:
     print(f" 🏛️  Architettura:     {arch}")
     print(f" 🧭 Regime Attivo:    {regime.get('code', 'N/D')} — {regime.get('description', '')}")
     print("─" * 90)
-    print(f" 💰 VALORE PORTAFOGLIO (BASE 100 €): {fmt_eur(val_100)} ({fmt_pct(net_profit)}) -> Target: {fmt_eur(target_val)}")
+    print(f" 💰 VALORE PORTAFOGLIO (BASE 100 €): {fmt_eur(val_100)} ({fmt_pct(net_profit)}) -> Target: {target_str}")
     print(f"    ├─ Utili Netti Realizzati in Cassa: {fmt_eur(realized_net, signed=True)}")
     print(f"    ├─ PnL Fluttuante Cartucce Aperte:  {fmt_eur(open_pnl, signed=True)}")
     print(f"    ├─ Capitale Investito / Liquidità:  {fmt_eur(invested)} investiti | {fmt_eur(free_cash)} liberi")
@@ -729,8 +730,8 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
       <div class="section-title" style="color: var(--blue);">⚡ Portafoglio #1 — Bot Intraday V11.6 (Base 100,00 € • {n_slots} Cartucce da ~{fmt_eur(dyn_slot)} su Settori Distinti)</div>
       <div class="progress-wrap">
         <div style="display:flex; justify-content:space-between; font-size:0.88rem; flex-wrap:wrap; gap:8px;">
-          <strong>🎯 Traguardo Cash-Out Intraday (+30,00%): 130,00 €</strong>
-          <span>Avanzamento: {progress_pct:.1f}% ({fmt_eur(val_100)} / 130,00 €) • Radar: {radar.get('verdict', 'N/D')} (Nasdaq {fmt_pct(float(radar.get('nasdaq_change_pct', 0.0)))})</span>
+          <strong>♾️ Interesse Composto Kelly Senza Tetto (Zero Spegnimento a 130 €)</strong>
+          <span>Capitale Attivo: {fmt_eur(val_100)} ({fmt_eur(dyn_slot)}/slot) • Radar: {radar.get('verdict', 'N/D')} (Nasdaq {fmt_pct(float(radar.get('nasdaq_change_pct', 0.0)))})</span>
         </div>
         <div class="progress-bar-bg"><div class="progress-bar-fill"></div></div>
       </div>
