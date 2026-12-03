@@ -5,7 +5,28 @@
   "valore_iniziale_quadro_w_eur": 100.0,
   "valore_finale_stimato_quadro_w_eur": 100.0,
   "giorni_detenzione_ivafe": 365,
-  "lotti_aperti_lifo": {},
+  "lotti_aperti_lifo": {
+    "FB2Ad_EQ": [
+      {
+        "timestamp": "2026-12-03T09:20:19",
+        "ticker": "FB2Ad_EQ",
+        "isin": "US30303M1027",
+        "quantity": 0.0835,
+        "price_eur": 597.485,
+        "total_eur": 49.89
+      }
+    ],
+    "ZALd_EQ": [
+      {
+        "timestamp": "2026-12-03T09:24:38",
+        "ticker": "ZALd_EQ",
+        "isin": "DE000ZAL1111",
+        "quantity": 1.7,
+        "price_eur": 29.1588,
+        "total_eur": 49.57
+      }
+    ]
+  },
   "operazioni_chiuse": [
     {
       "timestamp": "2026-11-25T14:21:15",
@@ -47,10 +68,11 @@
   "profitto_storico_anni_precedenti_eur": 0.0,
   "zainetto_minusvalenze_pregresse_eur": 0.0,
   "archivio_storico_pre_v11_6_ref": "archivio_storico_pre_v11_6.json",
-  "daily_entries_date": "2026-12-02",
-  "daily_entries_count": 1,
+  "daily_entries_date": "2026-12-03",
+  "daily_entries_count": 2,
   "daily_entries_sectors": [
-    "TECNOLOGIE_IDRICHE_ACQUA"
+    "DIGITAL_ADS_SOCIAL_AI",
+    "ECOMMERCE_CONSUMER"
   ],
   "reboot_hold_date": "2026-11-23"
 }
