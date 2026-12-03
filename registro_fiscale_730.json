@@ -5,18 +5,7 @@
   "valore_iniziale_quadro_w_eur": 100.0,
   "valore_finale_stimato_quadro_w_eur": 100.0,
   "giorni_detenzione_ivafe": 365,
-  "lotti_aperti_lifo": {
-    "ZALd_EQ": [
-      {
-        "timestamp": "2026-12-03T09:24:38",
-        "ticker": "ZALd_EQ",
-        "isin": "DE000ZAL1111",
-        "quantity": 1.7,
-        "price_eur": 29.1588,
-        "total_eur": 49.57
-      }
-    ]
-  },
+  "lotti_aperti_lifo": {},
   "operazioni_chiuse": [
     {
       "timestamp": "2026-11-25T14:21:15",
@@ -53,14 +42,23 @@
       "corrispettivo_eur": 49.13,
       "costo_lifo_eur": 49.89,
       "risultato_fiscale_eur": -0.76
+    },
+    {
+      "timestamp": "2026-12-03T12:33:34",
+      "ticker": "ZALd_EQ",
+      "quantity": 1.7,
+      "sell_price_eur": 29.47,
+      "corrispettivo_eur": 50.1,
+      "costo_lifo_eur": 49.57,
+      "risultato_fiscale_eur": 0.53
     }
   ],
-  "totale_corrispettivi_vendita_eur": 147.56,
-  "totale_costi_carico_lifo_eur": 148.4,
-  "plusvalenze_lorde_eur": 2.35,
+  "totale_corrispettivi_vendita_eur": 197.66,
+  "totale_costi_carico_lifo_eur": 197.97,
+  "plusvalenze_lorde_eur": 2.9,
   "minusvalenze_lorde_eur": 2.42,
-  "imponibile_netto_eur": 0.0,
-  "imposta_sostitutiva_26_eur": 0.0,
+  "imponibile_netto_eur": 0.48,
+  "imposta_sostitutiva_26_eur": 0.12,
   "zainetto_fiscale_residuo_eur": 0.0,
   "v11_clean_epoch_ts": "2026-11-24T00:00:00",
   "baseline_result_inizio_anno_eur": 0.0,
