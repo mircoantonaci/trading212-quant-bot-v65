@@ -6,16 +6,6 @@
   "valore_finale_stimato_quadro_w_eur": 100.0,
   "giorni_detenzione_ivafe": 365,
   "lotti_aperti_lifo": {
-    "FB2Ad_EQ": [
-      {
-        "timestamp": "2026-12-03T09:20:19",
-        "ticker": "FB2Ad_EQ",
-        "isin": "US30303M1027",
-        "quantity": 0.0835,
-        "price_eur": 597.485,
-        "total_eur": 49.89
-      }
-    ],
     "ZALd_EQ": [
       {
         "timestamp": "2026-12-03T09:24:38",
@@ -54,14 +44,23 @@
       "corrispettivo_eur": 49.16,
       "costo_lifo_eur": 49.13,
       "risultato_fiscale_eur": 0.03
+    },
+    {
+      "timestamp": "2026-12-03T10:56:45",
+      "ticker": "FB2Ad_EQ",
+      "quantity": 0.0835,
+      "sell_price_eur": 588.4,
+      "corrispettivo_eur": 49.13,
+      "costo_lifo_eur": 49.89,
+      "risultato_fiscale_eur": -0.76
     }
   ],
-  "totale_corrispettivi_vendita_eur": 98.43,
-  "totale_costi_carico_lifo_eur": 98.51,
-  "plusvalenze_lorde_eur": 1.59,
-  "minusvalenze_lorde_eur": 0.85,
-  "imponibile_netto_eur": 0.74,
-  "imposta_sostitutiva_26_eur": 0.19,
+  "totale_corrispettivi_vendita_eur": 147.56,
+  "totale_costi_carico_lifo_eur": 148.4,
+  "plusvalenze_lorde_eur": 2.35,
+  "minusvalenze_lorde_eur": 2.42,
+  "imponibile_netto_eur": 0.0,
+  "imposta_sostitutiva_26_eur": 0.0,
   "zainetto_fiscale_residuo_eur": 0.0,
   "v11_clean_epoch_ts": "2026-11-24T00:00:00",
   "baseline_result_inizio_anno_eur": 0.0,
