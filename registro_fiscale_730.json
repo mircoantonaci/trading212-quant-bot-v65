@@ -6,16 +6,6 @@
   "valore_finale_stimato_quadro_w_eur": 100.0,
   "giorni_detenzione_ivafe": 365,
   "lotti_aperti_lifo": {
-    "DTEd_EQ": [
-      {
-        "timestamp": "2026-12-04T10:21:54",
-        "ticker": "DTEd_EQ",
-        "isin": "DE0005557508",
-        "quantity": 1.8,
-        "price_eur": 27.5611,
-        "total_eur": 49.61
-      }
-    ],
     "DTGd_EQ": [
       {
         "timestamp": "2026-12-04T10:47:39",
@@ -72,14 +62,23 @@
       "corrispettivo_eur": 50.1,
       "costo_lifo_eur": 49.57,
       "risultato_fiscale_eur": 0.53
+    },
+    {
+      "timestamp": "2026-12-04T17:00:09",
+      "ticker": "DTEd_EQ",
+      "quantity": 1.8,
+      "sell_price_eur": 27.61,
+      "corrispettivo_eur": 49.7,
+      "costo_lifo_eur": 49.61,
+      "risultato_fiscale_eur": 0.09
     }
   ],
-  "totale_corrispettivi_vendita_eur": 197.66,
-  "totale_costi_carico_lifo_eur": 197.97,
-  "plusvalenze_lorde_eur": 2.9,
-  "minusvalenze_lorde_eur": 2.42,
-  "imponibile_netto_eur": 0.48,
-  "imposta_sostitutiva_26_eur": 0.12,
+  "totale_corrispettivi_vendita_eur": 247.36,
+  "totale_costi_carico_lifo_eur": 247.58,
+  "plusvalenze_lorde_eur": 3.1,
+  "minusvalenze_lorde_eur": 2.51,
+  "imponibile_netto_eur": 0.59,
+  "imposta_sostitutiva_26_eur": 0.15,
   "zainetto_fiscale_residuo_eur": 0.0,
   "v11_clean_epoch_ts": "2026-11-24T00:00:00",
   "baseline_result_inizio_anno_eur": 0.0,
