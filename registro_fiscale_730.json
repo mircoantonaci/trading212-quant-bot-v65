@@ -15,6 +15,16 @@
         "price_eur": 27.5611,
         "total_eur": 49.61
       }
+    ],
+    "DTGd_EQ": [
+      {
+        "timestamp": "2026-12-04T10:47:39",
+        "ticker": "DTGd_EQ",
+        "isin": "DE000DTR0CK8",
+        "quantity": 1.07,
+        "price_eur": 46.1776,
+        "total_eur": 49.41
+      }
     ]
   },
   "operazioni_chiuse": [
@@ -77,9 +87,10 @@
   "zainetto_minusvalenze_pregresse_eur": 0.0,
   "archivio_storico_pre_v11_6_ref": "archivio_storico_pre_v11_6.json",
   "daily_entries_date": "2026-12-04",
-  "daily_entries_count": 1,
+  "daily_entries_count": 2,
   "daily_entries_sectors": [
-    "TELECOMUNICAZIONI"
+    "TELECOMUNICAZIONI",
+    "VEICOLI_INDUSTRIALI"
   ],
   "reboot_hold_date": "2026-11-23"
 }
