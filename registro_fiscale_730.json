@@ -5,7 +5,18 @@
   "valore_iniziale_quadro_w_eur": 100.0,
   "valore_finale_stimato_quadro_w_eur": 100.0,
   "giorni_detenzione_ivafe": 365,
-  "lotti_aperti_lifo": {},
+  "lotti_aperti_lifo": {
+    "DTEd_EQ": [
+      {
+        "timestamp": "2026-12-04T10:21:54",
+        "ticker": "DTEd_EQ",
+        "isin": "DE0005557508",
+        "quantity": 1.8,
+        "price_eur": 27.5611,
+        "total_eur": 49.61
+      }
+    ]
+  },
   "operazioni_chiuse": [
     {
       "timestamp": "2026-11-25T14:21:15",
@@ -65,11 +76,10 @@
   "profitto_storico_anni_precedenti_eur": 0.0,
   "zainetto_minusvalenze_pregresse_eur": 0.0,
   "archivio_storico_pre_v11_6_ref": "archivio_storico_pre_v11_6.json",
-  "daily_entries_date": "2026-12-03",
-  "daily_entries_count": 2,
+  "daily_entries_date": "2026-12-04",
+  "daily_entries_count": 1,
   "daily_entries_sectors": [
-    "DIGITAL_ADS_SOCIAL_AI",
-    "ECOMMERCE_CONSUMER"
+    "TELECOMUNICAZIONI"
   ],
   "reboot_hold_date": "2026-11-23"
 }
