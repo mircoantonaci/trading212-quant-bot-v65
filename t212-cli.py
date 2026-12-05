@@ -293,8 +293,8 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
     radar = state.get("radar_onda_notturna_wall_street", {})
     closed_trades = tax.get("operazioni_chiuse", [])
 
-    # Dati Portafoglio #2 — Dual Momentum + Oro Fisico (900,00 EUR isolati su Conto Totale 1.000,00 EUR)
-    lt_init = float(lt.get("initial_budget_eur", 900.0))
+    # Dati Vault Dual Momentum + Oro All-Weather (1.000,00 EUR Unificati)
+    lt_init = float(lt.get("initial_budget_eur", 1000.0))
     lt_val = float(lt.get("total_portfolio_value_eur", lt_init))
     lt_ret_eur = float(lt.get("total_net_return_eur", 0.0))
     lt_ret_pct = float(lt.get("total_net_return_pct", 0.0))
@@ -646,29 +646,27 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
   <div class="container">
     <div class="header">
       <div>
-        <h1>🛡️ Trading 212 Dual-Engine Command Center — V11.6 LTS</h1>
-        <p>Conto ID: 52318994 (EUR) • Muraglia Cinese Attiva (0% Titoli Sovrapposti) • Aggiornato: {updated_at[:19]} (Ciclo #{cycle})</p>
+        <h1>🏛️ Trading 212 All-Weather Dual Momentum Command Center — V12 Unificato</h1>
+        <p>Conto ID: 52318994 (EUR) • Base Unificata 1.000,00 € (Intraday Spento) • 41 Strumenti Globali 0% FX • Agg.: {lt_updated[:19]}</p>
       </div>
-      <div class="status-pill">🟢 DOPPIO MOTORE CLOUD H24 ATTIVO</div>
+      <div class="status-pill">🟢 PRESIDIO CLOUD H24 ATTIVO</div>
     </div>
 
     <div class="split-hero">
-      <div class="hero-box hero-intraday">
-        <span class="hero-badge badge-blue">⚡ PORTAFOGLIO #1 • BOT INTRADAY (BASE 100,00 €)</span>
-        <div class="hero-val {'pos' if net_profit >= 0 else 'neg'}">{fmt_eur(val_100)} <small style="font-size:1rem;">({fmt_eur(net_profit, True)} / {fmt_pct(net_profit)})</small></div>
-        <div style="font-size:0.86rem; color:var(--muted);">47 Colossi EUR Zero-Fee (incl. STM, Stellantis, Ferrari) • {n_slots} Cartucce da ~{fmt_eur(dyn_slot)}</div>
+      <div class="hero-box hero-intraday" style="opacity: {'0.62' if lt_init >= 999.0 else '1.0'};">
+        <span class="hero-badge badge-blue">{'🔴 EX BOT INTRADAY • SPENTO DEFINITIVAMENTE (UNIFICATO NEL VAULT)' if lt_init >= 999.0 else '⚡ PORTAFOGLIO #1 • BOT INTRADAY (BASE 100,00 €)'}</span>
+        <div class="hero-val">{'0,00 € Attivi (100 € → Vault)' if lt_init >= 999.0 else fmt_eur(val_100)}</div>
+        <div style="font-size:0.86rem; color:var(--muted);">{'Demone intraday disattivato: zero spread giornaliero, Big Tech & Green sbloccati nel Radar del Vault.' if lt_init >= 999.0 else f'47 Colossi EUR Zero-Fee • {n_slots} Cartucce da ~{fmt_eur(dyn_slot)}'}</div>
         <div class="hero-sub">
-          <span>📦 Aperte ora: <strong>{len(cartridges)}/{n_slots}</strong></span>
-          <span>💶 Investiti: <strong>{fmt_eur(invested)}</strong></span>
-          <span>🏦 Liquidi: <strong>{fmt_eur(free_cash)}</strong></span>
-          <span>💰 Cassa Chiusa: <strong class="{'pos' if realized_net >= 0 else 'neg'}">{fmt_eur(realized_net, True)}</strong></span>
+          <span>📦 Posizioni Intraday: <strong>0 aperte</strong></span>
+          <span>🛡️ Rischio Spread 5m: <strong>0,00 €</strong></span>
         </div>
       </div>
 
       <div class="hero-box hero-longterm">
-        <span class="hero-badge badge-gold">🏛️ PORTAFOGLIO #2 • DUAL MOMENTUM + ORO (BASE {fmt_eur(lt_init)})</span>
+        <span class="hero-badge badge-gold">🏛️ PORTAFOGLIO UNIFICATO • DUAL MOMENTUM ALL-WEATHER (BASE {fmt_eur(lt_init)})</span>
         <div class="hero-val {'pos' if lt_ret_eur >= 0 else 'neg'}">{fmt_eur(lt_val)} <small style="font-size:1rem;">({fmt_eur(lt_ret_eur, True)} / {fmt_pct(lt_ret_pct)})</small></div>
-        <div style="font-size:0.86rem; color:var(--muted);">Regime: <strong>{lt_regime}</strong> • Fette da 90 € – 203 € (Agg.: {lt_updated[:19]})</div>
+        <div style="font-size:0.86rem; color:var(--muted);">Regime: <strong>{lt_regime}</strong> • Tech, Mondo, Emergenti, Energia, Green, Pharma & Oro (Agg.: {lt_updated[:19]})</div>
         <div class="hero-sub">
           <span>📦 Strumenti: <strong>{len(lt_positions)} attivi</strong></span>
           <span>💶 A Mercato: <strong>{fmt_eur(lt_mkt)}</strong> (Costo {fmt_eur(lt_inv)})</span>
@@ -679,17 +677,16 @@ def generate_dashboard_html(state: dict, tax: dict, longterm: dict | None = None
     </div>
 
     <div class="tabs-bar">
-      <button class="tab-btn active" onclick="switchView('all', this)">👁️ Mostra Entrambi (Totale Base 1.000,00 €)</button>
-      <button class="tab-btn" onclick="switchView('intraday', this)">⚡ Solo Bot Intraday (100 €)</button>
-      <button class="tab-btn gold-tab" onclick="switchView('longterm', this)">🏛️ Solo Lungo Termine + Oro ({fmt_eur(lt_init)})</button>
+      <button class="tab-btn gold-tab active" onclick="switchView('longterm', this)">🏛️ Portafoglio Unificato All-Weather ({fmt_eur(lt_init)})</button>
+      <button class="tab-btn" onclick="switchView('all', this)">👁️ Vista Completa + Archivio Storico</button>
     </div>
 
-    <!-- ================= SEZIONE PORTAFOGLIO #2: 900 € DUAL MOMENTUM + ORO ================= -->
+    <!-- ================= SEZIONE PORTAFOGLIO UNIFICATO DUAL MOMENTUM + ORO ================= -->
     <div id="panel-longterm">
-      <div class="section-title" style="color: var(--gold-soft);">🏛️ Portafoglio #2 — Posizioni Attive Lungo Termine + Oro Fisico (Base {fmt_eur(lt_init)} • Ultimo Ribilanciamento: {lt_rebal[:16]})</div>
+      <div class="section-title" style="color: var(--gold-soft);">🏛️ Posizioni Attive Vault All-Weather (Base {fmt_eur(lt_init)} • Ultimo Ribilanciamento: {lt_rebal[:16]})</div>
       <div class="cards-grid">{lt_cards_html}</div>
 
-      <div class="section-title" style="color: var(--gold-soft);">🧭 Classifica Matematica Dual Momentum a 1 Anno (12 Strumenti EUR Zero-Fee • Semaforo SMA 150gg)</div>
+      <div class="section-title" style="color: var(--gold-soft);">🧭 Classifica Matematica Dual Momentum a 1 Anno ({len(lt_ranking)} Strumenti Core EUR • Semaforo SMA 150gg)</div>
       <table>
         <thead>
           <tr>

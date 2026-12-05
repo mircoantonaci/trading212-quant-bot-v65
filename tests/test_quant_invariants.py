@@ -2291,9 +2291,17 @@ class TestQuantInvariantsV11(unittest.TestCase):
         import t212_dual_momentum_1000e as dm
 
         daemon.discover_and_verify_eur_giants(None)
-        # 1) Muraglia Cinese sui ticker: 0 sovrapposizioni tra i 47 Colossi intraday e i 12 strumenti Dual Momentum + Oro
+        # 1) Vault Unificato 1.000 EUR All-Weather: Core Vault 100% disgiunto dal Radar (16 Core + 25 Radar = 41 strumenti EUR 0% FX)
+        self.assertEqual(dm.INITIAL_LONGTERM_BUDGET_EUR, 1000.0)
+        self.assertFalse(dm.INTRADAY_DAEMON_ENABLED)
         self.assertTrue(dm.verify_zero_intraday_overlap(set(daemon.EUR_ZERO_FEE_UNIVERSE.keys())))
         self.assertEqual(len(set(dm.DUAL_MOMENTUM_UNIVERSE.keys()) & set(daemon.EUR_ZERO_FEE_UNIVERSE.keys())), 0)
+        self.assertEqual(len(dm.DUAL_MOMENTUM_UNIVERSE), 16)
+        self.assertEqual(len(dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE), 25)
+        for req_etf in ("IS3Nd_EQ", "QDV5d_EQ", "XDW0d_EQ", "XDWHd_EQ"):
+            self.assertIn(req_etf, dm.DUAL_MOMENTUM_UNIVERSE)
+        for req_rad in ("NVDd_EQ", "APCd_EQ", "AMZd_EQ", "ABEAd_EQ", "FB2Ad_EQ", "MSFd_EQ", "AMDd_EQ", "ASMLa_EQ", "ENRd_EQ", "NDX1d_EQ", "RWEd_EQ", "SHELLa_EQ", "VX1d_EQ", "IUI1d_EQ"):
+            self.assertIn(req_rad, dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE)
 
         # 2) Regime Bull: seleziona Top 2 ETF distinti (45%), Top 2 Azioni distinte (30%), Oro (20%), XEON (5%) -> somma = 1.0000
         bull_series = {
@@ -2304,6 +2312,10 @@ class TestQuantInvariantsV11(unittest.TestCase):
             "IS3Rd_EQ": [70.0 + i * 0.08 for i in range(252)],
             "XDEQQd_EQ": [68.0 + i * 0.05 for i in range(252)],
             "IQQ0d_EQ": [66.0 + i * 0.03 for i in range(252)],
+            "IS3Nd_EQ": [40.0 + i * 0.015 for i in range(252)],
+            "QDV5d_EQ": [8.0 + i * 0.003 for i in range(252)],
+            "XDW0d_EQ": [65.0 + i * 0.02 for i in range(252)],
+            "XDWHd_EQ": [60.0 + i * 0.018 for i in range(252)],
             "BRYNd_EQ": [420.0 + i * 0.45 for i in range(252)],
             "LINd_EQ": [410.0 + i * 0.25 for i in range(252)],
             "RENa_EQ": [30.0 + i * 0.03 for i in range(252)],
@@ -2325,7 +2337,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
 
         # 3) Regime Bear (tutte le azioni ed ETF sotto SMA_150, Oro verde): 100% protetto in Oro Fisico (35%) + Monetario BCE XEON (65%)!
         bear_series = dict(bull_series)
-        for eq_tkr in ("SXRVd_EQ", "QDVEd_EQ", "IS3Rd_EQ", "XDEQQd_EQ", "IQQ0d_EQ", "BRYNd_EQ", "LINd_EQ", "RENa_EQ", "WKLa_EQ", "ADa_EQ"):
+        for eq_tkr in [k for k in bull_series if k not in ("4GLDd_EQ", "DBXTd_EQ")]:
             bear_series[eq_tkr] = [100.0 - i * 0.15 for i in range(252)]
         bear_metrics = {t: dm.compute_instrument_momentum_metrics(t, s, rf_h) for t, s in bear_series.items()}
         w_bear, lbl_bear, _ = dm.compute_dual_momentum_target_weights(bear_metrics)
@@ -2408,7 +2420,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
         vault = dm.DualMomentumVault1000E(client=shared_broker, state_path=self._tmp_lt_path, initial_budget_eur=900.0)
         dt_open = datetime.datetime(2026, 11, 24, 9, 45, 0, tzinfo=daemon.MARKET_TZ)
         with (
-            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series[t]),
+            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series.get(t, [100.0 + i * 0.01 for i in range(252)])),
             patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
         ):
             st_init = vault.run_rebalance_cycle(now=dt_open, poll_sec=0.0)
@@ -2510,7 +2522,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
         dt_7d_morn = datetime.datetime(2026, 12, 1, 11, 0, 0, tzinfo=daemon.MARKET_TZ)
         dt_7d_nyse = datetime.datetime(2026, 12, 1, 15, 40, 0, tzinfo=daemon.MARKET_TZ)
         with (
-            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: visa_rot_series[t]),
+            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: visa_rot_series.get(t, [100.0 + i * 0.01 for i in range(252)])),
             patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
         ):
             vault.run_rebalance_cycle(now=dt_7d_morn, poll_sec=0.0)
@@ -2522,7 +2534,7 @@ class TestQuantInvariantsV11(unittest.TestCase):
         for p_lt in shared_broker.positions:
             p_lt["currentPrice"] = round(float(p_lt["averagePrice"]) * 1.05, 4)
         with (
-            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series[t]),
+            patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: bull_series.get(t, [100.0 + i * 0.01 for i in range(252)])),
             patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
         ):
             acts_cashout = vault.cashout(profits_only=False)
@@ -2546,9 +2558,9 @@ class TestQuantInvariantsV11(unittest.TestCase):
         self.assertAlmostEqual(net_intraday, 0.00, delta=0.02)
         self.assertAlmostEqual(getattr(intraday_bot, "_t212_free_cash", 0.0), 100.00, delta=0.02)
 
-        # 5) Radar Dinamico Azioni USA a Basso Dividendo su XETRA (0,00 EUR comm., 0,00% FX Fee):
-        # verifica 0% overlap coi 47 titoli intraday e coi 12 del Vault, scarto dei titoli deboli e segnale solo su vantaggio Sharpe >= +0,25!
-        self.assertEqual(len(set(dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(daemon.EUR_ZERO_FEE_UNIVERSE.keys())), 0)
+        # 5) Radar Globale & USA a Basso Dividendo su XETRA (0,00 EUR comm., 0,00% FX Fee):
+        # verifica 0% overlap tra i 25 campioni del Radar e i 16 del Core Vault, scarto dei titoli deboli e segnale solo su vantaggio Sharpe >= +0,25!
+        self.assertGreaterEqual(len(set(dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(daemon.EUR_ZERO_FEE_UNIVERSE.keys())), 8)
         self.assertEqual(len(set(dm.US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(dm.DUAL_MOMENTUM_UNIVERSE.keys())), 0)
         radar_weak = {
             "NFCd_EQ": dm.compute_instrument_momentum_metrics("NFCd_EQ", [100.0 - i * 0.12 for i in range(252)], rf_h),

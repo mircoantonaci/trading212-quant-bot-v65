@@ -56,6 +56,60 @@ def print_eod_summary(target_day: str, do_sync: bool = False) -> None:
     if do_sync:
         sync_from_cloud()
 
+    lt = load_json(LONGTERM_FILE)
+    lt_init = float(lt.get("initial_budget_eur", 1000.0)) if lt else 1000.0
+
+    if lt and lt_init >= 999.0:
+        lt_val = float(lt.get("total_portfolio_value_eur", lt_init))
+        lt_ret_e = float(lt.get("total_net_return_eur", 0.0))
+        lt_ret_p = float(lt.get("total_net_return_pct", 0.0))
+        lt_inv = float(lt.get("invested_cost_eur", 0.0))
+        lt_mkt = float(lt.get("market_value_eur", 0.0))
+        lt_cash = float(lt.get("uninvested_cash_eur", 0.0))
+        lt_unr = float(lt.get("unrealized_pnl_eur", 0.0))
+        lt_real = float(lt.get("realized_net_pnl_eur", 0.0))
+        lt_pos = lt.get("posizioni_attive", [])
+        lt_closed_td = [
+            op for op in lt.get("operazioni_chiuse", [])
+            if str(op.get("timestamp", "")).startswith(target_day)
+        ]
+        print(f"📊 RIEPILOGO FINE GIORNATA — {target_day} (Stato Vault: {lt.get('timestamp', 'N/D')})")
+        print("─" * 78)
+        print(
+            f"🏛️ PORTAFOGLIO UNIFICATO ALL-WEATHER (Base {fmt_eur(lt_init)}): {fmt_eur(lt_val)} "
+            f"({fmt_eur(lt_ret_e, signed=True)} / {lt_ret_p:+.2f}%)"
+        )
+        print(
+            f"   ├─ A Mercato: {fmt_eur(lt_mkt)} (Costo {fmt_eur(lt_inv)}) | Liquidi Vault: {fmt_eur(lt_cash)}"
+        )
+        print(
+            f"   ├─ PnL Aperto: {fmt_eur(lt_unr, signed=True)} | Realizzati Netti: {fmt_eur(lt_real, signed=True)} | Comm.: 0,00 €"
+        )
+        print(
+            f"   └─ Regime: {lt.get('regime_dual_momentum', 'N/D')} | ⚡ Bot Intraday: SPENTO (100% Unificato)"
+        )
+        print(f"\n📦 CARTUCCE ATTIVE NEL VAULT ({len(lt_pos)} strumenti):")
+        for p in lt_pos:
+            sem = "🟢" if p.get("is_bull_trend") else "🟡"
+            print(
+                f"   {sem} [{p['ticker']:<9s}] {p['name']:<40s} | {fmt_eur(float(p['market_value_eur']))} "
+                f"({fmt_eur(float(p['pnl_eur']), signed=True)} / {float(p['pnl_pct']):+.2f}% | Target {float(p['target_weight_pct']):.1f}%)"
+            )
+        if lt_closed_td:
+            print(f"\n🔄 ROTAZIONI / USCITE SCUDO OGGI ({len(lt_closed_td)}):")
+            for op in lt_closed_td:
+                print(
+                    f"   • {str(op.get('timestamp',''))[11:16]} | {op.get('ticker','')} | "
+                    f"PnL: {fmt_eur(float(op.get('realized_pnl_eur', 0.0)), signed=True)} [{op.get('reason','')}]"
+                )
+        us_rad = lt.get("radar_opportunita_usa_xetra_eur", {})
+        if us_rad:
+            print("─" * 78)
+            r_icon = "🔔" if us_rad.get("action_conveniente") else "🔕"
+            print(f"{r_icon} RADAR GLOBALE & USA XETRA (0% FX): {us_rad.get('advisor_message', '')}")
+        print("─" * 78)
+        return
+
     state = load_json(STATE_FILE)
     tax = load_json(TAX_FILE)
 

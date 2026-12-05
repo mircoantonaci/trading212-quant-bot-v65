@@ -44,12 +44,13 @@ from trading212_bot import (
 CREDENTIALS_PATH = os.path.join(BASE_DIR, "t212_credentials.json")
 LONGTERM_STATE_PATH = os.path.join(BASE_DIR, "longterm_vault_1000e.json")
 
-INITIAL_LONGTERM_BUDGET_EUR = 900.00  # Conto Totale 1.000,00 EUR = 100,00 EUR Intraday + 900,00 EUR Portafoglio Definitivo
+INITIAL_LONGTERM_BUDGET_EUR = 1000.00  # Portafoglio Unificato 1.000,00 EUR All-Weather (Intraday spento definitivamente)
+INTRADAY_DAEMON_ENABLED = False
 LONGTERM_LIMIT_CAP_PCT = 0.0100  # +1,00% tetto Limit protetto MiFID II RTS 11
 REBALANCE_MIN_INTERVAL_DAYS = 7.0
 MIN_TRADE_DELTA_EUR = 40.00
 
-# Universo Certificato EUR Zero-Fee (12 strumenti: 100% disgiunti dai 47 titoli intraday, 0% cambio FX, 0% Tobin Tax)
+# Universo Core Certificato EUR Zero-Fee (16 strumenti: 2 Rifugi + 9 ETF UCITS EUR Acc All-Weather + 5 Compounders Base)
 DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
     # --- SAFE HAVENS (ORO FISICO + TASSO OVERNIGHT BCE) ---
     "4GLDd_EQ": {
@@ -70,7 +71,7 @@ DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "tax_regime_it": "ETF_ACCUMULAZIONE_ZERO_TASSE_DIVIDENDI",
         "ref_price_eur": 150.87,
     },
-    # --- 5 MOTORI ETF GLOBALI AD ACCUMULAZIONE (0% TASSE SUI DIVIDENDI INTERNI) ---
+    # --- 9 MOTORI ETF GLOBALI AD ACCUMULAZIONE ALL-WEATHER (0% TASSE SUI DIVIDENDI INTERNI) ---
     "SXRVd_EQ": {
         "name": "iShares Nasdaq 100 UCITS ETF (EUR Acc)",
         "isin": "IE00B53SZB19",
@@ -115,6 +116,42 @@ DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "sub_group": "WORLD_MIN_VOL",
         "tax_regime_it": "ETF_ACCUMULAZIONE_ZERO_TASSE_DIVIDENDI",
         "ref_price_eur": 71.41,
+    },
+    "IS3Nd_EQ": {
+        "name": "iShares Core MSCI EM IMI UCITS ETF (EUR Acc)",
+        "isin": "IE00BKM4GZ66",
+        "yahoo": "IS3N.DE",
+        "bucket": "ETF_ENGINE",
+        "sub_group": "EMERGING_MARKETS",
+        "tax_regime_it": "ETF_ACCUMULAZIONE_ZERO_TASSE_DIVIDENDI",
+        "ref_price_eur": 44.88,
+    },
+    "QDV5d_EQ": {
+        "name": "iShares MSCI India UCITS ETF (EUR Acc)",
+        "isin": "IE00BZCQB185",
+        "yahoo": "QDV5.DE",
+        "bucket": "ETF_ENGINE",
+        "sub_group": "EMERGING_INDIA",
+        "tax_regime_it": "ETF_ACCUMULAZIONE_ZERO_TASSE_DIVIDENDI",
+        "ref_price_eur": 8.72,
+    },
+    "XDW0d_EQ": {
+        "name": "Xtrackers MSCI World Energy UCITS ETF (EUR Acc)",
+        "isin": "IE00BM67HM91",
+        "yahoo": "XDW0.DE",
+        "bucket": "ETF_ENGINE",
+        "sub_group": "WORLD_ENERGY",
+        "tax_regime_it": "ETF_ACCUMULAZIONE_ZERO_TASSE_DIVIDENDI",
+        "ref_price_eur": 69.95,
+    },
+    "XDWHd_EQ": {
+        "name": "Xtrackers MSCI World Health Care UCITS ETF (EUR Acc)",
+        "isin": "IE00BM67HK77",
+        "yahoo": "XDWH.DE",
+        "bucket": "ETF_ENGINE",
+        "sub_group": "WORLD_HEALTHCARE",
+        "tax_regime_it": "ETF_ACCUMULAZIONE_ZERO_TASSE_DIVIDENDI",
+        "ref_price_eur": 63.14,
     },
     # --- 5 CAMPIONI AZIONARI GLOBALI "FORTEZZA" (0% TOBIN TAX, 0% DOPPIA TASSA DIVIDENDI UK/BRK) ---
     "BRYNd_EQ": {
@@ -287,6 +324,173 @@ US_XETRA_LOW_DIV_RADAR_UNIVERSE: Dict[str, Dict[str, Any]] = {
         "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
         "ref_price_eur": 210.60,
     },
+    # --- 8 BIG TECH & AI SEMICONDUCTOR GIANTS SBLOCCATI NEL VAULT UNIFICATO (0% FX, BASSO/ZERO DIVIDENDO) ---
+    "NVDd_EQ": {
+        "name": "NVIDIA Corp (EUR XETRA)",
+        "isin": "US67066G1040",
+        "yahoo": "NVD.DE",
+        "gettex": "GETTEX:NVD",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_AI_SEMICONDUCTORS",
+        "div_yield_est_pct": 0.03,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 127.90,
+    },
+    "APCd_EQ": {
+        "name": "Apple Inc (EUR XETRA)",
+        "isin": "US0378331005",
+        "yahoo": "APC.DE",
+        "gettex": "GETTEX:APC",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_CONSUMER_ECOSYSTEM",
+        "div_yield_est_pct": 0.5,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 320.25,
+    },
+    "AMZd_EQ": {
+        "name": "Amazon.com Inc (EUR XETRA)",
+        "isin": "US0231351067",
+        "yahoo": "AMZ.DE",
+        "gettex": "GETTEX:AMZ",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_CLOUD_ECOMMERCE",
+        "div_yield_est_pct": 0.0,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 234.90,
+    },
+    "ABEAd_EQ": {
+        "name": "Alphabet Inc Class A (EUR XETRA)",
+        "isin": "US02079K3059",
+        "yahoo": "ABEA.DE",
+        "gettex": "GETTEX:ABEA",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_SEARCH_CLOUD_AI",
+        "div_yield_est_pct": 0.4,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 265.35,
+    },
+    "FB2Ad_EQ": {
+        "name": "Meta Platforms Inc (EUR XETRA)",
+        "isin": "US30303M1027",
+        "yahoo": "FB2A.DE",
+        "gettex": "GETTEX:FB2A",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_SOCIAL_AI_ADS",
+        "div_yield_est_pct": 0.3,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 586.60,
+    },
+    "MSFd_EQ": {
+        "name": "Microsoft Corp (EUR XETRA)",
+        "isin": "US5949181045",
+        "yahoo": "MSF.DE",
+        "gettex": "GETTEX:MSF",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_ENTERPRISE_CLOUD_AI",
+        "div_yield_est_pct": 0.7,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE",
+        "ref_price_eur": 418.00,
+    },
+    "AMDd_EQ": {
+        "name": "Advanced Micro Devices Inc (EUR XETRA)",
+        "isin": "US0079031078",
+        "yahoo": "AMD.DE",
+        "gettex": "GETTEX:AMD",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_AI_SEMICONDUCTORS",
+        "div_yield_est_pct": 0.0,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 415.20,
+    },
+    "ASMLa_EQ": {
+        "name": "ASML Holding NV (EUR Amsterdam)",
+        "isin": "NL0010273215",
+        "yahoo": "ASML.AS",
+        "gettex": "GETTEX:ASME",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "EU_LITHOGRAPHY_AI_SEMI",
+        "div_yield_est_pct": 0.8,
+        "us_nyse_overlap_only": False,
+        "tax_regime_it": "AZIONE_REDDITI_DIVERSI_COMPENSA_MINUS_100PCT",
+        "ref_price_eur": 1235.00,
+    },
+    # --- 3 CAMPIONI GREEN & RETI ELETTRICHE AI + 1 ENERGIA UK 0% WHT + 2 BIOTECH/MEDTECH 0% DIV ---
+    "ENRd_EQ": {
+        "name": "Siemens Energy AG (EUR XETRA)",
+        "isin": "DE000ENER6Y0",
+        "yahoo": "ENR.DE",
+        "gettex": "GETTEX:ENR",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "GREEN_GRID_TURBINES",
+        "div_yield_est_pct": 0.2,
+        "us_nyse_overlap_only": False,
+        "tax_regime_it": "AZIONE_REDDITI_DIVERSI_COMPENSA_MINUS_100PCT",
+        "ref_price_eur": 130.04,
+    },
+    "NDX1d_EQ": {
+        "name": "Nordex SE (EUR XETRA)",
+        "isin": "DE000A0D6554",
+        "yahoo": "NDX1.DE",
+        "gettex": "GETTEX:NDX1",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "GREEN_WIND_RENEWABLES",
+        "div_yield_est_pct": 0.0,
+        "us_nyse_overlap_only": False,
+        "tax_regime_it": "AZIONE_REDDITI_DIVERSI_COMPENSA_MINUS_100PCT",
+        "ref_price_eur": 38.48,
+    },
+    "RWEd_EQ": {
+        "name": "RWE AG (EUR XETRA)",
+        "isin": "DE0007037129",
+        "yahoo": "RWE.DE",
+        "gettex": "GETTEX:RWE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "GREEN_WIND_RENEWABLES",
+        "div_yield_est_pct": 2.8,
+        "us_nyse_overlap_only": False,
+        "tax_regime_it": "AZIONE_REDDITI_DIVERSI_COMPENSA_MINUS_100PCT",
+        "ref_price_eur": 60.96,
+    },
+    "SHELLa_EQ": {
+        "name": "Shell PLC (EUR Amsterdam)",
+        "isin": "GB00BP6MXD84",
+        "yahoo": "SHELL.AS",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "GLOBAL_ENERGY_MAJOR_UK0WHT",
+        "div_yield_est_pct": 0.0,
+        "us_nyse_overlap_only": False,
+        "tax_regime_it": "AZIONE_REDDITI_DIVERSI_0PCT_RITENUTA_UK",
+        "ref_price_eur": 45.08,
+    },
+    "VX1d_EQ": {
+        "name": "Vertex Pharmaceuticals Inc (EUR XETRA)",
+        "isin": "US92532F1003",
+        "yahoo": "VX1.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_BIOTECH_ZERO_DIV",
+        "div_yield_est_pct": 0.0,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 501.30,
+    },
+    "IUI1d_EQ": {
+        "name": "Intuitive Surgical Inc (EUR XETRA)",
+        "isin": "US46120E6023",
+        "yahoo": "IUI1.DE",
+        "bucket": "US_XETRA_RADAR",
+        "sub_group": "US_SURGICAL_ROBOTICS",
+        "div_yield_est_pct": 0.0,
+        "us_nyse_overlap_only": True,
+        "tax_regime_it": "AZIONE_USA_IN_EUR_XETRA_0PCT_FX_FEE_0PCT_DIV",
+        "ref_price_eur": 395.10,
+    },
 }
 
 
@@ -297,9 +501,10 @@ def _is_vault_eligible_ticker(ticker: Any) -> bool:
 
 
 def _is_us_nyse_overlap_only(ticker: str) -> bool:
-    if ticker in US_XETRA_LOW_DIV_RADAR_UNIVERSE:
-        return True
-    return bool(DUAL_MOMENTUM_UNIVERSE.get(ticker, {}).get("us_nyse_overlap_only", False))
+    meta = _lookup_instrument_meta(ticker)
+    if "us_nyse_overlap_only" in meta:
+        return bool(meta["us_nyse_overlap_only"])
+    return str(meta.get("isin", "")).startswith("US") and ticker != "BRYNd_EQ"
 
 
 def _lookup_instrument_meta(ticker: str) -> Dict[str, Any]:
@@ -323,17 +528,22 @@ def load_t212_client() -> Trading212Client:
     )
 
 
-def verify_zero_intraday_overlap(intraday_tickers: Optional[set[str]] = None) -> bool:
+def verify_zero_intraday_overlap(
+    intraday_tickers: Optional[set[str]] = None,
+    enforce_intraday_wall: Optional[bool] = None,
+) -> bool:
+    check_intraday = INTRADAY_DAEMON_ENABLED if enforce_intraday_wall is None else enforce_intraday_wall
     ref = intraday_tickers if intraday_tickers is not None else set(EUR_ZERO_FEE_UNIVERSE.keys())
     overlap = set(DUAL_MOMENTUM_UNIVERSE.keys()) & ref
     if overlap:
-        raise RuntimeError(f"Violazione Muraglia Cinese: ticker sovrapposti col bot intraday: {sorted(overlap)}")
-    radar_overlap_intraday = set(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & ref
-    if radar_overlap_intraday:
-        raise RuntimeError(f"Violazione Muraglia Cinese Radar USA: ticker sovrapposti col bot intraday: {sorted(radar_overlap_intraday)}")
+        raise RuntimeError(f"Violazione Core Vault: ticker sovrapposti col paniere intraday: {sorted(overlap)}")
+    if check_intraday:
+        radar_overlap_intraday = set(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & ref
+        if radar_overlap_intraday:
+            raise RuntimeError(f"Violazione Muraglia Cinese Radar: ticker sovrapposti: {sorted(radar_overlap_intraday)}")
     radar_overlap_vault = set(US_XETRA_LOW_DIV_RADAR_UNIVERSE.keys()) & set(DUAL_MOMENTUM_UNIVERSE.keys())
     if radar_overlap_vault:
-        raise RuntimeError(f"Ticker Radar USA già presenti nel Vault: {sorted(radar_overlap_vault)}")
+        raise RuntimeError(f"Ticker Radar già presenti nel Core Vault: {sorted(radar_overlap_vault)}")
     return True
 
 
@@ -535,7 +745,7 @@ def evaluate_us_xetra_opportunity_radar(
             and bull
             and r1 >= 1.50
             and r3 >= 10.00
-            and vol <= 38.00
+            and vol <= 52.00
             and delta_vs_hurdle >= min_sharpe_advantage
         )
         if passes_quality and grp not in used_groups:
@@ -1137,6 +1347,13 @@ class DualMomentumVault1000E:
             radar_metrics=radar_m,
             active_vault_tickers=active_tkr_set,
         )
+        if self.initial_budget_eur >= 999.0 and not INTRADAY_DAEMON_ENABLED:
+            try:
+                acct_cash_sync = self.client.get_account_cash()
+                if isinstance(acct_cash_sync, dict) and "total" in acct_cash_sync and acct_cash_sync.get("result") is not None:
+                    self.state["realized_net_pnl_eur"] = round(float(acct_cash_sync["result"]), 2)
+            except Exception:
+                pass
         realized_net = round(float(self.state.get("realized_net_pnl_eur", 0.0)), 2)
         compounded_budget = round(max(100.0, self.initial_budget_eur + realized_net), 2)
 
@@ -1271,10 +1488,13 @@ class DualMomentumVault1000E:
             radar_metrics=radar_m,
             active_vault_tickers=set(open_lt.keys()),
         )
+        intraday_budget_cap = max(0.0, round(1000.0 - self.initial_budget_eur, 2))
         intraday_open_cost = sum(
             float(p.get("quantity", 0.0)) * float(p.get("averagePrice", 0.0))
             for p in all_broker_pos
-            if p.get("ticker") in EUR_ZERO_FEE_UNIVERSE and float(p.get("quantity", 0.0)) > 0
+            if p.get("ticker") in EUR_ZERO_FEE_UNIVERSE
+            and not _is_vault_eligible_ticker(p.get("ticker"))
+            and float(p.get("quantity", 0.0)) > 0
         )
         now_ts = now.timestamp() if now else time.time()
         last_reb_ts = float(self.state.get("last_rebalance_ts", 0.0))
@@ -1410,11 +1630,16 @@ class DualMomentumVault1000E:
                 intraday_open_cost = sum(
                     float(p.get("quantity", 0.0)) * float(p.get("averagePrice", 0.0))
                     for p in fresh_pos
-                    if p.get("ticker") in EUR_ZERO_FEE_UNIVERSE and float(p.get("quantity", 0.0)) > 0
+                    if p.get("ticker") in EUR_ZERO_FEE_UNIVERSE
+                    and not _is_vault_eligible_ticker(p.get("ticker"))
+                    and float(p.get("quantity", 0.0)) > 0
                 )
                 acct_cash = self.client.get_account_cash()
-                # Riserva sempre al centesimo la quota liquida non ancora investita dei 100,00 EUR del bot intraday!
-                intraday_reserved_cash = max(0.0, round(100.0 - intraday_open_cost, 2))
+                if self.initial_budget_eur >= 999.0 and not INTRADAY_DAEMON_ENABLED and isinstance(acct_cash, dict) and "total" in acct_cash and acct_cash.get("result") is not None:
+                    self.state["realized_net_pnl_eur"] = round(float(acct_cash["result"]), 2)
+                    compounded_budget = round(max(100.0, self.initial_budget_eur + float(self.state["realized_net_pnl_eur"])), 2)
+                    available_vault_cash = round(max(0.0, compounded_budget - current_cost_sum), 2)
+                intraday_reserved_cash = max(0.0, round(intraday_budget_cap - intraday_open_cost, 2))
                 broker_safe_free = max(0.0, float(acct_cash.get("free", available_vault_cash)) - intraday_reserved_cash)
                 if broker_safe_free + 10.0 >= available_vault_cash or _attempt_cash == max_cash_polls - 1:
                     available_vault_cash = min(available_vault_cash, round(broker_safe_free, 2))
@@ -1436,6 +1661,10 @@ class DualMomentumVault1000E:
             needed_eur = round(tgt_val - cur_val, 2)
             min_delta = 15.0 if (force_rebalance or is_initial_deploy or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
             if needed_eur < min_delta:
+                continue
+            if _is_us_nyse_overlap_only(tkr) and ny_hm < (9 * 60 + 35) and poll_sec > 0 and not force_rebalance:
+                available_vault_cash = round(max(0.0, available_vault_cash - min(needed_eur, available_vault_cash)), 2)
+                any_unfilled_target_buy = True
                 continue
             if available_vault_cash < 15.0:
                 any_unfilled_target_buy = True

@@ -160,13 +160,14 @@ jobs:
 
           TOTAL_CYCLES="${{ github.event.inputs.cycles || '2800' }}"
           RELAY_MODE="${{ github.event.inputs.relay_afternoon || 'auto' }}"
-          BATCH=50
+          BATCH=150
           DONE=0
 
-          echo "🚀 Avvio Sessione Continua V11.6 Zero Cerotti per max $TOTAL_CYCLES cicli da 6s (Ora Borsa: $(date))"
+          echo "🏛️ Avvio Presidio Cloud H24 Portafoglio Unificato 1.000,00 EUR All-Weather (Intraday SPENTO definitivamente — Ora Borsa: $(date))"
           LT_OPEN_SYNCED=0
           LT_US_OPEN_SYNCED=0
           python3 t212_dual_momentum_1000e.py --auto-daily || true
+          python3 t212-cli.py dashboard || true
           if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ]; then LT_OPEN_SYNCED=1; fi
           if [ "$HM" -ge 936 ] && [ "$HM" -le 1035 ]; then LT_US_OPEN_SYNCED=1; fi
           while [ "$DONE" -lt "$TOTAL_CYCLES" ]; do
@@ -177,33 +178,50 @@ jobs:
 
             # Chiusura seduta alle 17:36 Europe/Rome (1056 min):
             if [ "$HM" -ge 1056 ]; then
-              echo "🏁 Borsa Europea chiusa (ore $(date +%H:%M)). Fine sessione giornaliera."
+              echo "🏁 Borsa Europea chiusa (ore $(date +%H:%M)). Checkpoint finale Vault 1.000 EUR."
+              python3 t212_dual_momentum_1000e.py --status-only || true
+              python3 t212-cli.py dashboard || true
+              git add dashboard_v6_5.html longterm_vault_1000e.json || true
+              if ! git diff --cached --quiet; then
+                git commit -m "chore(state): EOD checkpoint Vault Unificato 1.000 EUR ($(date +%H:%M) Europe/Rome) [skip ci]"
+                git pull --rebase -X theirs origin main || git rebase --abort || true
+                git push origin main || true
+              fi
               break
             fi
 
             # Nel turno mattutino (RELAY_MODE != false), passa il testimone alle 12:25 (745 min) al Turno Pomeridiano
-            if [ "$RELAY_MODE" != "false" ] && [ "$HM" -ge 745 ] && [ "$DONE" -ge 50 ]; then
+            if [ "$RELAY_MODE" != "false" ] && [ "$HM" -ge 745 ] && [ "$DONE" -ge 150 ]; then
               echo "🔄 Passaggio di testimone programmato delle $(date +%H:%M) al Turno Pomeridiano (fino alle 17:36)..."
               break
             fi
 
-            python3 t212_daemon_100e.py --cycles "$BATCH"
+            # Attesa leggera 15m (o risveglio puntuale su apertura XETRA 09:16 / apertura NYSE 15:36) — ZERO cicli intraday!
+            WAIT_SEC=900
+            if [ "$LT_OPEN_SYNCED" -eq 0 ] && [ "$HM" -lt 556 ]; then
+              WAIT_SEC=60
+            elif [ "$LT_US_OPEN_SYNCED" -eq 0 ] && [ "$HM" -ge 930 ] && [ "$HM" -lt 937 ]; then
+              WAIT_SEC=60
+            fi
+            sleep "$WAIT_SEC"
+
             HOUR=$(date +%H)
             MIN=$(date +%M)
             HM=$((10#$HOUR * 60 + 10#$MIN))
-            if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ] && { [ "$LT_OPEN_SYNCED" -eq 0 ] || { [ "$HM" -ge 936 ] && [ "$LT_US_OPEN_SYNCED" -eq 0 ]; } || [ $((DONE % 300)) -eq 0 ]; }; then
-              sleep 5
+            if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ]; then
               python3 t212_dual_momentum_1000e.py --auto-daily || true
               LT_OPEN_SYNCED=1
               if [ "$HM" -ge 936 ]; then LT_US_OPEN_SYNCED=1; fi
+            else
+              python3 t212_dual_momentum_1000e.py --status-only || true
             fi
-            python3 t212-cli.py dashboard
+            python3 t212-cli.py dashboard || true
 
             # Checkpoint atomico su GitHub: in rebase '-X theirs' preserva SEMPRE lo stato locale appena calcolato!
-            git add trading212_state.json registro_fiscale_730.json dashboard_v6_5.html
+            git add dashboard_v6_5.html
             if [ -f longterm_vault_1000e.json ]; then git add longterm_vault_1000e.json; fi
             if ! git diff --cached --quiet; then
-              git commit -m "chore(state): checkpoint V11.6 portafoglio & 730 ($(date +%H:%M) Europe/Rome) [skip ci]"
+              git commit -m "chore(state): checkpoint Vault Unificato 1.000 EUR ($(date +%H:%M) Europe/Rome) [skip ci]"
               if ! git push origin main; then
                 git pull --rebase -X theirs origin main || git rebase --abort || true
                 git push origin main || true
@@ -213,8 +231,7 @@ jobs:
             DONE=$((DONE + BATCH))
           done
 
-          python3 t212-cli.py status
-          python3 t212-cli.py tax-730
+          python3 t212-cli.py status || true
 
           DOW=$(date +%u)
           HOUR=$(date +%H)
