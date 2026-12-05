@@ -147,10 +147,10 @@ jobs:
 
           echo "ran_session=true" >> "$GITHUB_OUTPUT"
 
-          # 3) Pre-apertura breve (08:45 -> 08:50 Europe/Rome) sulla VM mattutina appena avviata
-          while [ "$HM" -lt 530 ]; do
-            echo "⏳ Pre-apertura Borsa ($(date +%H:%M) Europe/Rome < 08:50): attesa 20s..."
-            sleep 20
+          # 3) Attesa pulita apertura continua XETRA (09:16 Europe/Rome = 556 min) sulla VM mattutina
+          while [ "$HM" -lt 556 ]; do
+            echo "⏳ Attesa apertura continua XETRA ($(date +%H:%M) Europe/Rome < 09:16): sleep 30s..."
+            sleep 30
             HOUR=$(date +%H)
             MIN=$(date +%M)
             HM=$((10#$HOUR * 60 + 10#$MIN))
@@ -158,19 +158,24 @@ jobs:
 
           git pull --rebase origin main || true
 
-          TOTAL_CYCLES="${{ github.event.inputs.cycles || '2800' }}"
           RELAY_MODE="${{ github.event.inputs.relay_afternoon || 'auto' }}"
-          BATCH=150
-          DONE=0
+          LOOPS_DONE=0
 
-          echo "🏛️ Avvio Presidio Cloud H24 Portafoglio Unificato 1.000,00 EUR All-Weather (Intraday SPENTO definitivamente — Ora Borsa: $(date))"
-          LT_OPEN_SYNCED=0
+          echo "🏛️ Avvio Presidio Cloud H24 Portafoglio Unificato 1.000,00 EUR All-Weather (100% Clock-Driven, Intraday SPENTO — Ora: $(date))"
           LT_US_OPEN_SYNCED=0
           python3 t212_dual_momentum_1000e.py --auto-daily || true
           python3 t212-cli.py dashboard || true
-          if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ]; then LT_OPEN_SYNCED=1; fi
           if [ "$HM" -ge 936 ] && [ "$HM" -le 1035 ]; then LT_US_OPEN_SYNCED=1; fi
-          while [ "$DONE" -lt "$TOTAL_CYCLES" ]; do
+
+          git add dashboard_v6_5.html
+          if [ -f longterm_vault_1000e.json ]; then git add longterm_vault_1000e.json; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(state): checkpoint Vault Unificato 1.000 EUR ($(date +%H:%M) Europe/Rome) [skip ci]"
+            git pull --rebase -X theirs origin main || git rebase --abort || true
+            git push origin main || true
+          fi
+
+          while true; do
             DOW=$(date +%u)
             HOUR=$(date +%H)
             MIN=$(date +%M)
@@ -191,33 +196,30 @@ jobs:
             fi
 
             # Nel turno mattutino (RELAY_MODE != false), passa il testimone alle 12:25 (745 min) al Turno Pomeridiano
-            if [ "$RELAY_MODE" != "false" ] && [ "$HM" -ge 745 ] && [ "$DONE" -ge 150 ]; then
+            if [ "$RELAY_MODE" != "false" ] && [ "$HM" -ge 745 ] && [ "$LOOPS_DONE" -ge 1 ]; then
               echo "🔄 Passaggio di testimone programmato delle $(date +%H:%M) al Turno Pomeridiano (fino alle 17:36)..."
               break
             fi
 
-            # Attesa leggera 15m (o risveglio puntuale su apertura XETRA 09:16 / apertura NYSE 15:36) — ZERO cicli intraday!
+            # Attesa 15m, con allineamento al minuto esatto per l'apertura Wall Street (15:36 CET = 936 min)
             WAIT_SEC=900
-            if [ "$LT_OPEN_SYNCED" -eq 0 ] && [ "$HM" -lt 556 ]; then
-              WAIT_SEC=60
-            elif [ "$LT_US_OPEN_SYNCED" -eq 0 ] && [ "$HM" -ge 930 ] && [ "$HM" -lt 937 ]; then
-              WAIT_SEC=60
+            if [ "$LT_US_OPEN_SYNCED" -eq 0 ] && [ "$HM" -ge 921 ] && [ "$HM" -lt 936 ]; then
+              WAIT_SEC=$(( (936 - HM) * 60 + 10 ))
             fi
             sleep "$WAIT_SEC"
+            LOOPS_DONE=$((LOOPS_DONE + 1))
 
             HOUR=$(date +%H)
             MIN=$(date +%M)
             HM=$((10#$HOUR * 60 + 10#$MIN))
             if [ "$HM" -ge 555 ] && [ "$HM" -le 1035 ]; then
               python3 t212_dual_momentum_1000e.py --auto-daily || true
-              LT_OPEN_SYNCED=1
               if [ "$HM" -ge 936 ]; then LT_US_OPEN_SYNCED=1; fi
             else
               python3 t212_dual_momentum_1000e.py --status-only || true
             fi
             python3 t212-cli.py dashboard || true
 
-            # Checkpoint atomico su GitHub: in rebase '-X theirs' preserva SEMPRE lo stato locale appena calcolato!
             git add dashboard_v6_5.html
             if [ -f longterm_vault_1000e.json ]; then git add longterm_vault_1000e.json; fi
             if ! git diff --cached --quiet; then
@@ -227,8 +229,6 @@ jobs:
                 git push origin main || true
               fi
             fi
-
-            DONE=$((DONE + BATCH))
           done
 
           python3 t212-cli.py status || true
