@@ -2608,6 +2608,154 @@ class TestQuantInvariantsV11(unittest.TestCase):
         self.assertEqual(rep_hot["verdict_code"], "OPPORTUNITA_USA_CONVENIENTE_RILEVATA")
         self.assertEqual([s["ticker"] for s in rep_hot["segnali_convenienti"]], ["CTOd_EQ"])
 
+    def test_36_v12_1_rotation_hysteresis_and_nyse_overlap_execution(self):
+        """Invariante #36 (V12.1): Isteresi +0,20 Sharpe su ETF/Core + separazione rabbocco capitale vs rotazione + finestra 15:35 CET."""
+        import t212_dual_momentum_1000e as dm
+
+        def _mk_m(tkr: str, bucket: str, grp: str, sharpe: float, bull: bool = True, hard_bear: bool = False, px: float = 100.0):
+            return {
+                "ticker": tkr,
+                "name": tkr,
+                "bucket": bucket,
+                "sub_group": grp,
+                "dm_sharpe_score": sharpe,
+                "composite_mom_pct": max(1.0, sharpe * 12.0),
+                "ret_1m_pct": 3.0,
+                "ret_3m_pct": 14.0,
+                "ret_6m_pct": 20.0,
+                "ret_12m_pct": 24.0,
+                "ann_vol_pct": 16.0,
+                "live_price_eur": px,
+                "sma_150_dist_pct": 12.0 if bull else -5.0,
+                "is_bull_trend": bull,
+                "is_hard_bear_break": hard_bear,
+                "bars_count": 252,
+            }
+
+        base_m = {
+            "4GLDd_EQ": _mk_m("4GLDd_EQ", "GOLD_SAFE_HAVEN", "PHYSICAL_GOLD", -0.25, bull=False, px=111.0),
+            "DBXTd_EQ": _mk_m("DBXTd_EQ", "CASH_SAFE_HAVEN", "ECB_OVERNIGHT_RATE", 0.09, bull=True, px=151.0),
+            "IQQ0d_EQ": _mk_m("IQQ0d_EQ", "ETF_ENGINE", "WORLD_MIN_VOL", 1.10, bull=True, px=73.4),
+            "XDWHd_EQ": _mk_m("XDWHd_EQ", "ETF_ENGINE", "WORLD_HEALTHCARE", 0.935, bull=True, px=61.6),
+            "QDV5d_EQ": _mk_m("QDV5d_EQ", "ETF_ENGINE", "EMERGING_INDIA", 0.975, bull=True, px=8.7),
+            "BRYNd_EQ": _mk_m("BRYNd_EQ", "STOCK_COMPOUNDER", "HOLDING_BUFFETT", 1.11, bull=True, px=523.9),
+            "WKLa_EQ": _mk_m("WKLa_EQ", "STOCK_COMPOUNDER", "ENTERPRISE_SOFTWARE_DATA", 1.03, bull=True, px=93.8),
+            "RENa_EQ": _mk_m("RENa_EQ", "STOCK_COMPOUNDER", "DATA_ANALYTICS_AI_UK0WHT", 1.12, bull=True, px=39.3),
+        }
+        held_now = {"IQQ0d_EQ", "XDWHd_EQ", "BRYNd_EQ", "WKLa_EQ", "M4Id_EQ", "DBXTd_EQ"}
+        radar_m = {
+            "M4Id_EQ": _mk_m("M4Id_EQ", "US_XETRA_RADAR", "US_PAYMENTS_NETWORK", 1.43, bull=True, px=618.0),
+        }
+
+        # 1) Sorpasso marginale (< +0,20 Sharpe: QDV5d_EQ +0.975 vs XDWHd_EQ +0.935, RENa_EQ +1.12 vs WKLa_EQ +1.03):
+        #    l'isteresi +0,20 protegge sia XDWHd_EQ sia WKLa_EQ evitando spread e minusvalenze ETF non compensabili!
+        w_keep, _, _ = dm.compute_dual_momentum_target_weights(base_m, radar_metrics=radar_m, active_vault_tickers=held_now)
+        self.assertAlmostEqual(w_keep.get("XDWHd_EQ", 0.0), 0.25, places=4)
+        self.assertNotIn("QDV5d_EQ", w_keep)
+        self.assertAlmostEqual(w_keep.get("WKLa_EQ", 0.0), 0.15, places=4)
+        self.assertNotIn("RENa_EQ", w_keep)
+
+        # 2) Sorpasso netto (>= +0,20 Sharpe: QDV5d_EQ sale a +1.18 vs XDWHd_EQ +0.935 -> +0.245): la rotazione scatta!
+        m_breakout = dict(base_m, QDV5d_EQ=_mk_m("QDV5d_EQ", "ETF_ENGINE", "EMERGING_INDIA", 1.18, bull=True, px=9.2))
+        w_rot, _, _ = dm.compute_dual_momentum_target_weights(m_breakout, radar_metrics=radar_m, active_vault_tickers=held_now)
+        self.assertAlmostEqual(w_rot.get("QDV5d_EQ", 0.0), 0.25, places=4)
+        self.assertNotIn("XDWHd_EQ", w_rot)
+
+        # 3) Se il titolo tenuto perde il trend rialzista (is_bull_trend=False), ZERO isteresi -> esce subito!
+        m_bear_etf = dict(base_m, XDWHd_EQ=_mk_m("XDWHd_EQ", "ETF_ENGINE", "WORLD_HEALTHCARE", 0.935, bull=False, hard_bear=True, px=50.0))
+        w_exit, _, _ = dm.compute_dual_momentum_target_weights(m_bear_etf, radar_metrics=radar_m, active_vault_tickers=held_now)
+        self.assertNotIn("XDWHd_EQ", w_exit)
+        self.assertAlmostEqual(w_exit.get("QDV5d_EQ", 0.0), 0.25, places=4)
+
+        # 4) Verifica ciclo esecutivo:
+        #    a) Aumento budget (850 -> 1000 EUR) dopo soli 4 giorni NON vende posizioni sane né opera alle 09:20 CET;
+        #    b) Rotazione settimanale ETF (>= 7 giorni) attende le 15:35 CET (Wall Street aperta);
+        #    c) Scudo Anti-Crollo SMA 150 vende IMMEDIATAMENTE alle 09:20 CET senza aspettare le 15:35 CET!
+        class _V121Broker:
+            def __init__(self):
+                self.positions = [
+                    {"ticker": "IQQ0d_EQ", "quantity": 3.00, "averagePrice": 72.0, "currentPrice": 73.4, "ppl": 4.2},
+                    {"ticker": "XDWHd_EQ", "quantity": 3.50, "averagePrice": 62.0, "currentPrice": 61.6, "ppl": -1.4},
+                    {"ticker": "BRYNd_EQ", "quantity": 0.25, "averagePrice": 520.0, "currentPrice": 523.9, "ppl": 1.0},
+                    {"ticker": "WKLa_EQ", "quantity": 1.40, "averagePrice": 90.0, "currentPrice": 93.8, "ppl": 5.3},
+                    {"ticker": "M4Id_EQ", "quantity": 0.20, "averagePrice": 615.0, "currentPrice": 618.0, "ppl": 0.6},
+                    {"ticker": "DBXTd_EQ", "quantity": 0.25, "averagePrice": 150.9, "currentPrice": 151.0, "ppl": 0.0},
+                ]
+                self.sells = []
+                self.buys = []
+                self.free = 149.75
+
+            def get_open_positions(self):
+                return list(self.positions)
+
+            def get_pending_orders(self):
+                return []
+
+            def get_account_cash(self):
+                return {"free": round(self.free, 2), "result": 0.0, "total": 1000.0}
+
+            def place_market_order(self, ticker: str, quantity: float):
+                self.sells.append((ticker, quantity))
+                if quantity < 0:
+                    self.positions = [p for p in self.positions if p["ticker"] != ticker]
+                return {"id": f"SELL_{ticker}"}
+
+            def place_limit_order(self, ticker: str, quantity: float, limit_price: float, time_validity: str = "DAY"):
+                cost = round(quantity * limit_price, 2)
+                self.free = max(0.0, round(self.free - cost, 2))
+                self.buys.append((ticker, quantity))
+                ex = next((p for p in self.positions if p["ticker"] == ticker), None)
+                if ex:
+                    ex["quantity"] = round(ex["quantity"] + quantity, 4)
+                else:
+                    self.positions.append({"ticker": ticker, "quantity": quantity, "averagePrice": limit_price, "currentPrice": limit_price, "ppl": 0.0})
+                return {"id": f"BUY_{ticker}"}
+
+            def cancel_order(self, order_id):
+                return None
+
+        brk = _V121Broker()
+        vault = dm.DualMomentumVault1000E(client=brk, state_path=self._tmp_lt_path, initial_budget_eur=1000.0)
+        dt_thu = datetime.datetime(2026, 12, 3, 15, 45, 0, tzinfo=daemon.MARKET_TZ)
+        vault.state["last_rebalance_ts"] = dt_thu.timestamp()
+        vault.state["last_rebalance_iso"] = "2026-12-03T15:45:00"
+        vault.save_state()
+
+        # (a) Lunedì 07/12 (4 giorni dopo < 7gg) con m_breakout (QDV5d_EQ +0.245 Sharpe):
+        #     alle 09:20 CET -> 0 vendite e 0 acquisti; alle 15:40 CET -> rabbocca senza MAI vendere XDWHd_EQ prima dei 7gg!
+        with (
+            patch.object(vault, "scan_universe_1y", return_value=m_breakout),
+            patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
+        ):
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 7, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            self.assertEqual(brk.sells, [])
+            self.assertEqual(brk.buys, [])
+
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 7, 15, 40, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            self.assertEqual(brk.sells, [])  # Nessuna vendita prima dei 7 giorni!
+
+        # (b) Venerdì 11/12 (> 7 giorni da dt_thu): alle 09:20 CET attende Wall Street; alle 15:40 CET ruota XDWHd_EQ -> QDV5d_EQ!
+        brk.buys.clear()
+        with (
+            patch.object(vault, "scan_universe_1y", return_value=m_breakout),
+            patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
+        ):
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 11, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            self.assertEqual(brk.sells, [])
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 11, 15, 40, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            self.assertEqual([s[0] for s in brk.sells], ["XDWHd_EQ"])
+            self.assertIn("QDV5d_EQ", [b[0] for b in brk.buys])
+
+        # (c) Emergenza SMA 150 alle 09:20 CET (prima dei 7 giorni e a Wall Street chiusa): vende SUBITO il titolo in crollo!
+        brk.sells.clear()
+        m_crash_wkl = dict(base_m, WKLa_EQ=_mk_m("WKLa_EQ", "STOCK_COMPOUNDER", "ENTERPRISE_SOFTWARE_DATA", -0.40, bull=False, hard_bear=True, px=65.0))
+        with (
+            patch.object(vault, "scan_universe_1y", return_value=m_crash_wkl),
+            patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
+        ):
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 14, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            self.assertEqual([s[0] for s in brk.sells], ["WKLa_EQ"])
+
 
 if __name__ == "__main__":
     unittest.main()

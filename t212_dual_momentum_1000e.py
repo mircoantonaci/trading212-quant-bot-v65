@@ -49,6 +49,7 @@ INTRADAY_DAEMON_ENABLED = False
 LONGTERM_LIMIT_CAP_PCT = 0.0100  # +1,00% tetto Limit protetto MiFID II RTS 11
 REBALANCE_MIN_INTERVAL_DAYS = 7.0
 MIN_TRADE_DELTA_EUR = 40.00
+ROTATION_HYSTERESIS_SHARPE = 0.20  # V12.1 Anti-Whipsaw: uno sfidante deve battere di >= +0,20 Sharpe un titolo/ETF sano già in portafoglio
 
 # Universo Core Certificato EUR Zero-Fee (16 strumenti: 2 Rifugi + 9 ETF UCITS EUR Acc All-Weather + 5 Compounders Base)
 DUAL_MOMENTUM_UNIVERSE: Dict[str, Dict[str, Any]] = {
@@ -852,14 +853,24 @@ def compute_dual_momentum_target_weights(
     max_stk_slots = 2 if gold_bull else 3
     stk_slot_w = 0.150
     total_stk_budget = round(max_stk_slots * stk_slot_w, 4)
+    active_set = active_vault_tickers or set()
 
-    # 1) Selezione Top 2 ETF Engines (45,0% se Oro Verde, 50,0% se Oro Rosso)
+    def _selection_sharpe_with_hysteresis(item: Dict[str, Any]) -> Tuple[float, float]:
+        raw_sc = float(item.get("dm_sharpe_score", 0.0))
+        eff_sc = (
+            round(raw_sc + ROTATION_HYSTERESIS_SHARPE, 6)
+            if (item.get("ticker") in active_set and raw_sc > 0.0)
+            else raw_sc
+        )
+        return (eff_sc, raw_sc)
+
+    # 1) Selezione Top 2 ETF Engines (45,0% se Oro Verde, 50,0% se Oro Rosso) con Isteresi Anti-Rimbalzo +0,20 Sharpe
     etf_cands = sorted(
         (
             m for m in metrics_by_ticker.values()
             if m.get("bucket") == "ETF_ENGINE" and bool(m.get("is_bull_trend", False))
         ),
-        key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
+        key=_selection_sharpe_with_hysteresis,
         reverse=True,
     )
     chosen_etfs: List[Dict[str, Any]] = []
@@ -882,7 +893,6 @@ def compute_dual_momentum_target_weights(
         if m.get("bucket") == "STOCK_COMPOUNDER" and bool(m.get("is_bull_trend", False))
     ]
     if radar_metrics:
-        active_set = active_vault_tickers or set()
         radar_eval = evaluate_us_xetra_opportunity_radar(
             vault_metrics=metrics_by_ticker,
             radar_metrics=radar_metrics,
@@ -897,7 +907,7 @@ def compute_dual_momentum_target_weights(
 
     stk_cands = sorted(
         pool_stocks,
-        key=lambda x: float(x.get("dm_sharpe_score", 0.0)),
+        key=_selection_sharpe_with_hysteresis,
         reverse=True,
     )
     chosen_stocks: List[Dict[str, Any]] = []
@@ -1504,7 +1514,23 @@ class DualMomentumVault1000E:
             float(p.get("quantity", 0.0)) * float(p.get("averagePrice", 0.0))
             for p in open_lt.values()
         )
-        is_initial_deploy = (len(open_lt) == 0) or (last_reb_ts == 0.0) or (init_cost_check < self.initial_budget_eur * 0.95)
+        is_empty_vault_boot = (len(open_lt) == 0) or (last_reb_ts == 0.0)
+        est_budget_pre = max(100.0, self.initial_budget_eur + float(self.state.get("realized_net_pnl_eur", 0.0)))
+        has_undeployed_capital = (
+            not is_empty_vault_boot
+            and init_cost_check < self.initial_budget_eur * 0.94
+            and any(
+                (
+                    est_budget_pre * w_tgt
+                    - (
+                        float(open_lt[tkr].get("quantity", 0.0)) * float(open_lt[tkr].get("currentPrice", 0.0))
+                        if tkr in open_lt else 0.0
+                    )
+                ) >= MIN_TRADE_DELTA_EUR
+                for tkr, w_tgt in target_w.items()
+                if w_tgt > 0
+            )
+        )
         emergency_bear_tickers = [
             tkr for tkr in open_lt
             if tkr != "DBXTd_EQ"
@@ -1513,32 +1539,22 @@ class DualMomentumVault1000E:
         ]
         due_weekly_rotation = days_since_reb >= REBALANCE_MIN_INTERVAL_DAYS
 
-        if not (force_rebalance or is_initial_deploy or emergency_bear_tickers or due_weekly_rotation):
-            return self.refresh_status_only(metrics, radar_metrics=radar_m)
-
-        est_budget_pre = max(100.0, self.initial_budget_eur + float(self.state.get("realized_net_pnl_eur", 0.0)))
-        needs_us_nyse_window = any(
-            _is_us_nyse_overlap_only(tkr)
-            and (
-                tkr not in open_lt
-                or (
-                    est_budget_pre * w_tgt
-                    - float(open_lt[tkr].get("quantity", 0.0)) * float(open_lt[tkr].get("currentPrice", 0.0))
-                ) >= MIN_TRADE_DELTA_EUR
-            )
-            for tkr, w_tgt in target_w.items()
-            if w_tgt > 0
-        )
         ny_dt = dt_now_rome.astimezone(ZoneInfo("America/New_York"))
         ny_hm = ny_dt.hour * 60 + ny_dt.minute
-        if (
-            due_weekly_rotation
-            and needs_us_nyse_window
-            and not force_rebalance
-            and not is_initial_deploy
-            and not emergency_bear_tickers
-            and ny_hm < (9 * 60 + 35)
-        ):
+        in_nyse_overlap_window = ny_hm >= (9 * 60 + 35)
+
+        allow_ordinary_rotation_now = (
+            force_rebalance
+            or is_empty_vault_boot
+            or (due_weekly_rotation and in_nyse_overlap_window)
+        )
+        allow_capital_topup_now = (
+            force_rebalance
+            or is_empty_vault_boot
+            or (has_undeployed_capital and in_nyse_overlap_window)
+        )
+
+        if not (allow_ordinary_rotation_now or allow_capital_topup_now or emergency_bear_tickers):
             return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
         actions: List[str] = []
@@ -1546,13 +1562,14 @@ class DualMomentumVault1000E:
         sold_tickers_phase1: set[str] = set()
         any_sell_order_phase1: set[str] = set()
 
-        # FASE 1: VENDITE (uscita da posizioni non più in target o riduzione eccessi >= MIN_TRADE_DELTA_EUR)
+        # FASE 1: VENDITE (uscita da posizioni non più in target o riduzione eccessi >= MIN_TRADE_DELTA_EUR;
+        #         un semplice rabbocco di nuovo capitale prima dei 7 giorni NON vende MAI titoli sani già aperti!)
         realized_before = float(self.state.get("realized_net_pnl_eur", 0.0))
         est_budget = max(100.0, self.initial_budget_eur + realized_before)
 
         for tkr, p in list(open_lt.items()):
             if (
-                not (force_rebalance or is_initial_deploy or due_weekly_rotation)
+                not allow_ordinary_rotation_now
                 and tkr not in emergency_bear_tickers
                 and not (bool(emergency_bear_tickers) and tkr == "DBXTd_EQ")
             ):
@@ -1578,7 +1595,7 @@ class DualMomentumVault1000E:
                 did_trade = True
                 if poll_sec > 0:
                     time.sleep(0.35)
-            elif (cur_val - tgt_val) >= MIN_TRADE_DELTA_EUR and (force_rebalance or due_weekly_rotation or bool(emergency_bear_tickers)):
+            elif (cur_val - tgt_val) >= MIN_TRADE_DELTA_EUR and (allow_ordinary_rotation_now or bool(emergency_bear_tickers)):
                 excess_eur = cur_val - tgt_val
                 q_trim = round(math.floor((excess_eur / cur_px) * 10000.0) / 10000.0, 4)
                 if 0 < q_trim < q_open:
@@ -1659,10 +1676,22 @@ class DualMomentumVault1000E:
             )
             tgt_val = round(compounded_budget * w_tgt, 2)
             needed_eur = round(tgt_val - cur_val, 2)
-            min_delta = 15.0 if (force_rebalance or is_initial_deploy or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
+            min_delta = 15.0 if (force_rebalance or is_empty_vault_boot or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
             if needed_eur < min_delta:
                 continue
-            if _is_us_nyse_overlap_only(tkr) and ny_hm < (9 * 60 + 35) and poll_sec > 0 and not force_rebalance:
+            if (
+                not allow_ordinary_rotation_now
+                and tkr not in open_lt
+                and tkr not in ("DBXTd_EQ", "4GLDd_EQ")
+            ):
+                any_unfilled_target_buy = True
+                continue
+            if (
+                tkr not in ("DBXTd_EQ", "4GLDd_EQ")
+                and not in_nyse_overlap_window
+                and not force_rebalance
+                and not is_empty_vault_boot
+            ):
                 available_vault_cash = round(max(0.0, available_vault_cash - min(needed_eur, available_vault_cash)), 2)
                 any_unfilled_target_buy = True
                 continue
@@ -1692,7 +1721,7 @@ class DualMomentumVault1000E:
             else:
                 any_unfilled_target_buy = True
 
-        if (did_trade and not any_unfilled_target_buy) or is_initial_deploy:
+        if (did_trade and allow_ordinary_rotation_now and not any_unfilled_target_buy) or is_empty_vault_boot:
             self.state["last_rebalance_ts"] = now_ts
             self.state["last_rebalance_iso"] = datetime.datetime.fromtimestamp(now_ts, tz=MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
         if actions:
