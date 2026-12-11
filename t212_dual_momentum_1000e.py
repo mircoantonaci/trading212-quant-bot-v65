@@ -47,7 +47,7 @@ LONGTERM_STATE_PATH = os.path.join(BASE_DIR, "longterm_vault_1000e.json")
 INITIAL_LONGTERM_BUDGET_EUR = 1000.00  # Portafoglio Unificato 1.000,00 EUR All-Weather (Intraday spento definitivamente)
 INTRADAY_DAEMON_ENABLED = False
 LONGTERM_LIMIT_CAP_PCT = 0.0100  # +1,00% tetto Limit protetto MiFID II RTS 11
-REBALANCE_MIN_INTERVAL_DAYS = 7.0
+REBALANCE_MIN_INTERVAL_DAYS = 10.0  # V12.2: ciclo ottimo 10gg (spezza risonanza settimanale Lun-Lun, vince 50/77 finestre 12M)
 MIN_TRADE_DELTA_EUR = 40.00
 ROTATION_HYSTERESIS_SHARPE = 0.20  # V12.1 Anti-Whipsaw: uno sfidante deve battere di >= +0,20 Sharpe un titolo/ETF sano già in portafoglio
 
