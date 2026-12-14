@@ -2519,15 +2519,20 @@ class TestQuantInvariantsV11(unittest.TestCase):
         visa_rot_series["3V64d_EQ"] = [300.0 + i * 0.85 for i in range(252)]  # 1M > +3%, 3M > +11%, Sharpe batte di > +0,25 il Vault!
         visa_rot_series["RENa_EQ"] = [30.0 + i * 0.005 for i in range(252)]
         visa_rot_series["LINd_EQ"] = [410.0 + i * 0.04 for i in range(252)]
-        dt_10d_morn = datetime.datetime(2026, 12, 4, 11, 0, 0, tzinfo=daemon.MARKET_TZ)
         dt_10d_nyse = datetime.datetime(2026, 12, 4, 15, 40, 0, tzinfo=daemon.MARKET_TZ)
+        dt_20d_morn = datetime.datetime(2026, 12, 15, 11, 0, 0, tzinfo=daemon.MARKET_TZ)
+        dt_20d_nyse = datetime.datetime(2026, 12, 15, 15, 40, 0, tzinfo=daemon.MARKET_TZ)
         with (
             patch.object(dm, "fetch_daily_series_1y", side_effect=lambda t: visa_rot_series.get(t, [100.0 + i * 0.01 for i in range(252)])),
             patch.object(dm.DualMomentumVault1000E, "_fetch_gettex_live_prices", return_value={}),
         ):
-            vault.run_rebalance_cycle(now=dt_10d_morn, poll_sec=0.0)
-            self.assertIsNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
+            # A +10gg (< 20gg Azioni), l'azione 3V64d_EQ attende il ciclo paziente da 20gg delle Azioni!
             vault.run_rebalance_cycle(now=dt_10d_nyse, poll_sec=0.0)
+            self.assertIsNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
+            # A >= 20gg Azioni: alle 11:00 CET attende Wall Street; alle 15:40 CET esegue la rotazione azionaria!
+            vault.run_rebalance_cycle(now=dt_20d_morn, poll_sec=0.0)
+            self.assertIsNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
+            vault.run_rebalance_cycle(now=dt_20d_nyse, poll_sec=0.0)
             self.assertIsNotNone(next((p for p in shared_broker.positions if p["ticker"] == "3V64d_EQ"), None))
 
         # Simula apprezzamento +50 EUR sul Vault e incasso integrale 100% su richiesta utente:
@@ -2697,6 +2702,9 @@ class TestQuantInvariantsV11(unittest.TestCase):
             def place_market_order(self, ticker: str, quantity: float):
                 self.sells.append((ticker, quantity))
                 if quantity < 0:
+                    matched = next((p for p in self.positions if p["ticker"] == ticker), None)
+                    if matched:
+                        self.free = round(self.free + abs(quantity) * float(matched["currentPrice"]), 2)
                     self.positions = [p for p in self.positions if p["ticker"] != ticker]
                 return {"id": f"SELL_{ticker}"}
 
@@ -2721,28 +2729,33 @@ class TestQuantInvariantsV11(unittest.TestCase):
         vault.state["last_rebalance_iso"] = "2026-12-03T15:45:00"
         vault.save_state()
 
-        self.assertEqual(dm.REBALANCE_MIN_INTERVAL_DAYS, 10.0)
+        self.assertEqual(dm.ETF_REBALANCE_MIN_INTERVAL_DAYS, 10.0)
+        self.assertEqual(dm.STOCK_REBALANCE_MIN_INTERVAL_DAYS, 20.0)
 
-        # (a) Lunedì 07/12 (+4gg) e Giovedì 10/12 (+7gg < 10gg) con m_breakout (QDV5d_EQ +0.245 Sharpe):
-        #     alle 09:20 CET -> 0 vendite e 0 acquisti; alle 15:40 CET -> rabbocca senza MAI vendere XDWHd_EQ prima dei 10gg!
+        # Doppio breakout simultaneo: sia ETF (QDV5d_EQ +1.18) sia Azione (RENa_EQ +1.35 > WKLa_EQ +1.03 + 0.20)!
+        m_dual_breakout = dict(
+            m_breakout,
+            RENa_EQ=_mk_m("RENa_EQ", "STOCK_COMPOUNDER", "DATA_ANALYTICS_AI_UK0WHT", 1.35, bull=True, px=41.0),
+        )
+
+        # (a) Lunedì 07/12 (+4gg) e Giovedì 10/12 (+7gg < 10gg): ZERO vendite!
         with (
-            patch.object(vault, "scan_universe_1y", return_value=m_breakout),
+            patch.object(vault, "scan_universe_1y", return_value=m_dual_breakout),
             patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
         ):
             vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 7, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
             self.assertEqual(brk.sells, [])
             self.assertEqual(brk.buys, [])
 
-            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 7, 15, 40, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
-            self.assertEqual(brk.sells, [])  # Nessuna vendita prima dei 10 giorni!
-
             vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 10, 15, 40, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
-            self.assertEqual(brk.sells, [])  # A +7gg (< 10gg) la trappola settimanale resta bloccata!
+            self.assertEqual(brk.sells, [])
 
-        # (b) Lunedì 14/12 (>= 10 giorni da dt_thu 03/12): alle 09:20 CET attende Wall Street; alle 15:40 CET ruota XDWHd_EQ -> QDV5d_EQ!
+        # (b) Lunedì 14/12 (+11gg: >= 10gg ETF, ma < 20gg Azioni!):
+        #     - alle 09:20 CET attende Wall Street;
+        #     - alle 15:40 CET ruota SOLO l'ETF (XDWHd_EQ -> QDV5d_EQ), lasciando correre l'azione WKLa_EQ fino ai 20gg!
         brk.buys.clear()
         with (
-            patch.object(vault, "scan_universe_1y", return_value=m_breakout),
+            patch.object(vault, "scan_universe_1y", return_value=m_dual_breakout),
             patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
         ):
             vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 14, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
@@ -2750,16 +2763,30 @@ class TestQuantInvariantsV11(unittest.TestCase):
             vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 14, 15, 40, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
             self.assertEqual([s[0] for s in brk.sells], ["XDWHd_EQ"])
             self.assertIn("QDV5d_EQ", [b[0] for b in brk.buys])
+            self.assertNotIn("RENa_EQ", [b[0] for b in brk.buys])
 
-        # (c) Emergenza SMA 150 alle 09:20 CET (prima dei 10 giorni e a Wall Street chiusa): vende SUBITO il titolo in crollo!
+        # (b2) Giovedì 24/12 (>= 20gg Azioni da dt_thu 03/12, ma solo +10gg ETF senza nuovi cambi ETF):
+        #      ora scatta l'orologio delle Azioni (WKLa_EQ -> RENa_EQ) alle 15:40 CET!
         brk.sells.clear()
-        m_crash_wkl = dict(base_m, WKLa_EQ=_mk_m("WKLa_EQ", "STOCK_COMPOUNDER", "ENTERPRISE_SOFTWARE_DATA", -0.40, bull=False, hard_bear=True, px=65.0))
+        brk.buys.clear()
         with (
-            patch.object(vault, "scan_universe_1y", return_value=m_crash_wkl),
+            patch.object(vault, "scan_universe_1y", return_value=m_dual_breakout),
             patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
         ):
-            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 15, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 24, 15, 40, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
             self.assertEqual([s[0] for s in brk.sells], ["WKLa_EQ"])
+            self.assertIn("RENa_EQ", [b[0] for b in brk.buys])
+
+        # (c) Emergenza SMA 150 il giorno successivo alle 09:20 CET (1gg dopo < 20gg e a Wall Street chiusa):
+        #     lo Scudo Anti-Crollo giornaliero vende SUBITO BRYNd_EQ senza aspettare i 20 giorni!
+        brk.sells.clear()
+        m_crash_bryn = dict(m_dual_breakout, BRYNd_EQ=_mk_m("BRYNd_EQ", "STOCK_COMPOUNDER", "HOLDING_BUFFETT", -0.45, bull=False, hard_bear=True, px=390.0))
+        with (
+            patch.object(vault, "scan_universe_1y", return_value=m_crash_bryn),
+            patch.object(vault, "scan_us_xetra_radar_1y", return_value=radar_m),
+        ):
+            vault.run_rebalance_cycle(now=datetime.datetime(2026, 12, 28, 9, 20, 0, tzinfo=daemon.MARKET_TZ), poll_sec=0.0)
+            self.assertEqual([s[0] for s in brk.sells], ["BRYNd_EQ"])
 
 
 if __name__ == "__main__":

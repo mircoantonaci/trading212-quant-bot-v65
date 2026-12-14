@@ -47,7 +47,9 @@ LONGTERM_STATE_PATH = os.path.join(BASE_DIR, "longterm_vault_1000e.json")
 INITIAL_LONGTERM_BUDGET_EUR = 1000.00  # Portafoglio Unificato 1.000,00 EUR All-Weather (Intraday spento definitivamente)
 INTRADAY_DAEMON_ENABLED = False
 LONGTERM_LIMIT_CAP_PCT = 0.0100  # +1,00% tetto Limit protetto MiFID II RTS 11
-REBALANCE_MIN_INTERVAL_DAYS = 10.0  # V12.2: ciclo ottimo 10gg (spezza risonanza settimanale Lun-Lun, vince 50/77 finestre 12M)
+ETF_REBALANCE_MIN_INTERVAL_DAYS = 10.0    # V12.3: ciclo ETF/Oro 10gg (cattura rotazioni macro prive di rumore aziendale)
+STOCK_REBALANCE_MIN_INTERVAL_DAYS = 20.0  # V12.3: ciclo Azioni 20gg (lascia correre i compounder oltre i consolidamenti di 2 sett.)
+REBALANCE_MIN_INTERVAL_DAYS = ETF_REBALANCE_MIN_INTERVAL_DAYS  # Alias retrocompatibile
 MIN_TRADE_DELTA_EUR = 40.00
 ROTATION_HYSTERESIS_SHARPE = 0.20  # V12.1 Anti-Whipsaw: uno sfidante deve battere di >= +0,20 Sharpe un titolo/ETF sano già in portafoglio
 
@@ -512,6 +514,14 @@ def _lookup_instrument_meta(ticker: str) -> Dict[str, Any]:
     if ticker in DUAL_MOMENTUM_UNIVERSE:
         return DUAL_MOMENTUM_UNIVERSE[ticker]
     return US_XETRA_LOW_DIV_RADAR_UNIVERSE[ticker]
+
+
+def _is_etf_macro_sleeve(ticker: str) -> bool:
+    return _lookup_instrument_meta(ticker).get("bucket") in ("ETF_ENGINE", "GOLD_SAFE_HAVEN")
+
+
+def _is_stock_sleeve(ticker: str) -> bool:
+    return _lookup_instrument_meta(ticker).get("bucket") in ("STOCK_COMPOUNDER", "US_XETRA_RADAR")
 
 
 def load_t212_client() -> Trading212Client:
@@ -996,6 +1006,10 @@ class DualMomentumVault1000E:
             "reboot_hold_date": "",
             "last_rebalance_ts": 0.0,
             "last_rebalance_iso": "",
+            "last_etf_rebalance_ts": 0.0,
+            "last_etf_rebalance_iso": "",
+            "last_stock_rebalance_ts": 0.0,
+            "last_stock_rebalance_iso": "",
             "regime_dual_momentum": "IN_ATTESA_PRIMA_SCANSIONE",
             "target_weights": {},
             "lotti_lifo": {},
@@ -1507,14 +1521,24 @@ class DualMomentumVault1000E:
             and float(p.get("quantity", 0.0)) > 0
         )
         now_ts = now.timestamp() if now else time.time()
-        last_reb_ts = float(self.state.get("last_rebalance_ts", 0.0))
-        days_since_reb = (now_ts - last_reb_ts) / 86400.0 if last_reb_ts > 0 else 999.0
+        legacy_reb_ts = float(self.state.get("last_rebalance_ts", 0.0))
+        last_etf_reb_ts = float(self.state.get("last_etf_rebalance_ts", 0.0)) or legacy_reb_ts
+        last_stk_reb_ts = float(self.state.get("last_stock_rebalance_ts", 0.0)) or legacy_reb_ts
+        if last_etf_reb_ts > 0 and not float(self.state.get("last_etf_rebalance_ts", 0.0)):
+            self.state["last_etf_rebalance_ts"] = last_etf_reb_ts
+            self.state["last_etf_rebalance_iso"] = str(self.state.get("last_rebalance_iso", ""))
+        if last_stk_reb_ts > 0 and not float(self.state.get("last_stock_rebalance_ts", 0.0)):
+            self.state["last_stock_rebalance_ts"] = last_stk_reb_ts
+            self.state["last_stock_rebalance_iso"] = str(self.state.get("last_rebalance_iso", ""))
+
+        days_since_etf_reb = (now_ts - last_etf_reb_ts) / 86400.0 if last_etf_reb_ts > 0 else 999.0
+        days_since_stk_reb = (now_ts - last_stk_reb_ts) / 86400.0 if last_stk_reb_ts > 0 else 999.0
 
         init_cost_check = sum(
             float(p.get("quantity", 0.0)) * float(p.get("averagePrice", 0.0))
             for p in open_lt.values()
         )
-        is_empty_vault_boot = (len(open_lt) == 0) or (last_reb_ts == 0.0)
+        is_empty_vault_boot = (len(open_lt) == 0) or (last_etf_reb_ts == 0.0 and last_stk_reb_ts == 0.0)
         est_budget_pre = max(100.0, self.initial_budget_eur + float(self.state.get("realized_net_pnl_eur", 0.0)))
         has_undeployed_capital = (
             not is_empty_vault_boot
@@ -1537,39 +1561,57 @@ class DualMomentumVault1000E:
             and bool((metrics.get(tkr) or radar_m.get(tkr, {})).get("is_hard_bear_break", False))
             and target_w.get(tkr, 0.0) == 0.0
         ]
-        due_weekly_rotation = days_since_reb >= REBALANCE_MIN_INTERVAL_DAYS
+        due_etf_rotation = days_since_etf_reb >= ETF_REBALANCE_MIN_INTERVAL_DAYS
+        due_stk_rotation = days_since_stk_reb >= STOCK_REBALANCE_MIN_INTERVAL_DAYS
 
         ny_dt = dt_now_rome.astimezone(ZoneInfo("America/New_York"))
         ny_hm = ny_dt.hour * 60 + ny_dt.minute
         in_nyse_overlap_window = ny_hm >= (9 * 60 + 35)
 
-        allow_ordinary_rotation_now = (
+        allow_etf_rotation_now = (
             force_rebalance
             or is_empty_vault_boot
-            or (due_weekly_rotation and in_nyse_overlap_window)
+            or (due_etf_rotation and in_nyse_overlap_window)
         )
+        allow_stk_rotation_now = (
+            force_rebalance
+            or is_empty_vault_boot
+            or (due_stk_rotation and in_nyse_overlap_window)
+        )
+        held_stk_count = sum(1 for t in open_lt if _is_stock_sleeve(t))
+        target_stk_count = sum(1 for t, w in target_w.items() if w > 0 and _is_stock_sleeve(t))
+        gold_slot_count_shift = allow_etf_rotation_now and (held_stk_count != target_stk_count)
+
+        def _can_rotate_ticker_now(tkr: str) -> bool:
+            if _is_etf_macro_sleeve(tkr):
+                return allow_etf_rotation_now
+            if _is_stock_sleeve(tkr):
+                return allow_stk_rotation_now or gold_slot_count_shift
+            return allow_etf_rotation_now or allow_stk_rotation_now
+
         allow_capital_topup_now = (
             force_rebalance
             or is_empty_vault_boot
             or (has_undeployed_capital and in_nyse_overlap_window)
         )
 
-        if not (allow_ordinary_rotation_now or allow_capital_topup_now or emergency_bear_tickers):
+        if not (allow_etf_rotation_now or allow_stk_rotation_now or allow_capital_topup_now or emergency_bear_tickers):
             return self.refresh_status_only(metrics, radar_metrics=radar_m)
 
         actions: List[str] = []
-        did_trade = False
+        did_etf_trade = False
+        did_stk_trade = False
         sold_tickers_phase1: set[str] = set()
         any_sell_order_phase1: set[str] = set()
 
-        # FASE 1: VENDITE (uscita da posizioni non più in target o riduzione eccessi >= MIN_TRADE_DELTA_EUR;
-        #         un semplice rabbocco di nuovo capitale prima dei 7 giorni NON vende MAI titoli sani già aperti!)
+        # FASE 1: VENDITE (due orologi separati: ETF 10gg, Azioni 20gg; Scudo Anti-Crollo SMA 150 attivo ogni giorno!)
         realized_before = float(self.state.get("realized_net_pnl_eur", 0.0))
         est_budget = max(100.0, self.initial_budget_eur + realized_before)
 
         for tkr, p in list(open_lt.items()):
+            can_rot_this = _can_rotate_ticker_now(tkr)
             if (
-                not allow_ordinary_rotation_now
+                not can_rot_this
                 and tkr not in emergency_bear_tickers
                 and not (bool(emergency_bear_tickers) and tkr == "DBXTd_EQ")
             ):
@@ -1592,10 +1634,13 @@ class DualMomentumVault1000E:
                 open_lt.pop(tkr, None)
                 sold_tickers_phase1.add(tkr)
                 any_sell_order_phase1.add(tkr)
-                did_trade = True
+                if _is_etf_macro_sleeve(tkr):
+                    did_etf_trade = True
+                elif _is_stock_sleeve(tkr):
+                    did_stk_trade = True
                 if poll_sec > 0:
                     time.sleep(0.35)
-            elif (cur_val - tgt_val) >= MIN_TRADE_DELTA_EUR and (allow_ordinary_rotation_now or bool(emergency_bear_tickers)):
+            elif (cur_val - tgt_val) >= MIN_TRADE_DELTA_EUR and (can_rot_this or bool(emergency_bear_tickers)):
                 excess_eur = cur_val - tgt_val
                 q_trim = round(math.floor((excess_eur / cur_px) * 10000.0) / 10000.0, 4)
                 if 0 < q_trim < q_open:
@@ -1606,7 +1651,10 @@ class DualMomentumVault1000E:
                     actions.append(
                         f"RIBILANCIAMENTO TARGET -> SELL {q_trim} {tkr} a {cur_px:.4f} EUR (PnL: {pnl:+.2f} EUR)"
                     )
-                    did_trade = True
+                    if _is_etf_macro_sleeve(tkr):
+                        did_etf_trade = True
+                    elif _is_stock_sleeve(tkr):
+                        did_stk_trade = True
                     if poll_sec > 0:
                         time.sleep(0.35)
 
@@ -1665,7 +1713,8 @@ class DualMomentumVault1000E:
         except Exception:
             pass
 
-        any_unfilled_target_buy = False
+        any_unfilled_etf_buy = False
+        any_unfilled_stk_buy = False
         for tkr, w_tgt in sorted(target_w.items(), key=lambda kv: kv[1], reverse=True):
             m_tkr = metrics.get(tkr) or radar_m.get(tkr, {})
             live_px = float(m_tkr.get("live_price_eur") or _lookup_instrument_meta(tkr)["ref_price_eur"])
@@ -1679,12 +1728,12 @@ class DualMomentumVault1000E:
             min_delta = 15.0 if (force_rebalance or is_empty_vault_boot or cur_val == 0.0) else MIN_TRADE_DELTA_EUR
             if needed_eur < min_delta:
                 continue
+            can_rot_buy = _can_rotate_ticker_now(tkr)
             if (
-                not allow_ordinary_rotation_now
-                and tkr not in open_lt
+                not can_rot_buy
+                and (not allow_capital_topup_now or tkr not in open_lt)
                 and tkr not in ("DBXTd_EQ", "4GLDd_EQ")
             ):
-                any_unfilled_target_buy = True
                 continue
             if (
                 tkr not in ("DBXTd_EQ", "4GLDd_EQ")
@@ -1693,17 +1742,26 @@ class DualMomentumVault1000E:
                 and not is_empty_vault_boot
             ):
                 available_vault_cash = round(max(0.0, available_vault_cash - min(needed_eur, available_vault_cash)), 2)
-                any_unfilled_target_buy = True
+                if _is_etf_macro_sleeve(tkr):
+                    any_unfilled_etf_buy = True
+                elif _is_stock_sleeve(tkr):
+                    any_unfilled_stk_buy = True
                 continue
             if available_vault_cash < 15.0:
-                any_unfilled_target_buy = True
+                if _is_etf_macro_sleeve(tkr):
+                    any_unfilled_etf_buy = True
+                elif _is_stock_sleeve(tkr):
+                    any_unfilled_stk_buy = True
                 break
 
             alloc_eur = min(needed_eur, available_vault_cash)
             if alloc_eur <= available_vault_cash and available_vault_cash - alloc_eur < 5.0:
                 alloc_eur = round(alloc_eur * 0.996, 2)
             if alloc_eur < 15.0:
-                any_unfilled_target_buy = True
+                if _is_etf_macro_sleeve(tkr):
+                    any_unfilled_etf_buy = True
+                elif _is_stock_sleeve(tkr):
+                    any_unfilled_stk_buy = True
                 continue
 
             pre_q_now = float(cur_p_obj.get("quantity", 0.0)) if cur_p_obj else 0.0
@@ -1713,17 +1771,32 @@ class DualMomentumVault1000E:
                 spent = round(filled_qty * fill_px, 2)
                 self._record_lifo_buy(tkr, filled_qty, fill_px)
                 available_vault_cash = round(max(0.0, available_vault_cash - spent), 2)
-                did_trade = True
+                if _is_etf_macro_sleeve(tkr):
+                    did_etf_trade = True
+                elif _is_stock_sleeve(tkr):
+                    did_stk_trade = True
                 actions.append(
                     f"INGRESSO DUAL MOMENTUM LIMIT ({round(w_tgt*100,1):.1f}%) -> BUY {filled_qty} {tkr} "
                     f"({_lookup_instrument_meta(tkr)['name']}) a {fill_px:.4f} EUR (Tot: {spent:.2f} EUR, Order ID: {ord_id})"
                 )
             else:
-                any_unfilled_target_buy = True
+                if _is_etf_macro_sleeve(tkr):
+                    any_unfilled_etf_buy = True
+                elif _is_stock_sleeve(tkr):
+                    any_unfilled_stk_buy = True
 
-        if (did_trade and allow_ordinary_rotation_now and not any_unfilled_target_buy) or is_empty_vault_boot:
+        now_iso_reb = datetime.datetime.fromtimestamp(now_ts, tz=MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
+        if (did_etf_trade and allow_etf_rotation_now and not any_unfilled_etf_buy) or is_empty_vault_boot:
+            self.state["last_etf_rebalance_ts"] = now_ts
+            self.state["last_etf_rebalance_iso"] = now_iso_reb
             self.state["last_rebalance_ts"] = now_ts
-            self.state["last_rebalance_iso"] = datetime.datetime.fromtimestamp(now_ts, tz=MARKET_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
+            self.state["last_rebalance_iso"] = now_iso_reb
+        if (did_stk_trade and (allow_stk_rotation_now or gold_slot_count_shift) and not any_unfilled_stk_buy) or is_empty_vault_boot:
+            if allow_stk_rotation_now or is_empty_vault_boot:
+                self.state["last_stock_rebalance_ts"] = now_ts
+                self.state["last_stock_rebalance_iso"] = now_iso_reb
+            self.state["last_rebalance_ts"] = now_ts
+            self.state["last_rebalance_iso"] = now_iso_reb
         if actions:
             self.state["ultime_azioni_vault"] = actions
 
